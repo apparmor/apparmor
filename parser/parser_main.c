@@ -1718,8 +1718,8 @@ struct dir_cb_data {
 };
 
 /* data - pointer to a dir_cb_data */
-static int profile_dir_cb(int dirfd aa_unused, const char *name, struct stat *st,
-			  void *data)
+static int process_cb(int dirfd aa_unused, const char *name, struct stat *st,
+		      void *data)
 {
 	int rc = 0;
 
@@ -1733,35 +1733,18 @@ static int profile_dir_cb(int dirfd aa_unused, const char *name, struct stat *st
 			handle_work_result(errno);
 			return -1;
 		}
-		rc = work_spawn(process_profile(option,
+		if (binary_input) {
+			zstd_compress_policy = ZSTD_COMPRESS_GUESS;
+			rc = work_spawn(process_binary(option,
+						       cb_data->kernel_interface,
+						       path),
+					handle_work_result);
+		} else {
+			rc = work_spawn(process_profile(option,
 						cb_data->kernel_interface,
 						path, cb_data->policy_cache),
-				handle_work_result);
-	}
-	return rc;
-}
-
-/* data - pointer to a dir_cb_data */
-static int binary_dir_cb(int dirfd aa_unused, const char *name, struct stat *st,
-			 void *data)
-{
-	int rc = 0;
-
-	/* Handle symlink here. See _aa_dirat_for_each in private.c */
-
-	if (!S_ISDIR(st->st_mode) && !is_blacklisted(name, NULL)) {
-		struct dir_cb_data *cb_data = (struct dir_cb_data *)data;
-		autofree char *path = NULL;
-		if (asprintf(&path, "%s/%s", cb_data->dirname, name) < 0) {
-			PERROR(_("Out of memory"));
-			handle_work_result(errno);
-			return -1;
+					handle_work_result);
 		}
-		zstd_compress_policy = ZSTD_COMPRESS_GUESS;
-		rc = work_spawn(process_binary(option,
-					       cb_data->kernel_interface,
-					       path),
-				handle_work_result);
 	}
 	return rc;
 }
@@ -1988,7 +1971,7 @@ int main(int argc, char *argv[])
 			cb_data.dirname = profilename;
 			cb_data.policy_cache = policy_cache;
 			cb_data.kernel_interface = kernel_interface;
-			cb = binary_input ? binary_dir_cb : profile_dir_cb;
+			cb = process_cb;
 			if ((retval = dirat_for_each(AT_FDCWD, profilename,
 						     &cb_data, cb))) {
 				last_error = errno;
