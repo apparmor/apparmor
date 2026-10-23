@@ -37,6 +37,11 @@ enum class prompt_compat_t : int;
 extern prompt_compat_t prompt_compat_mode;
 
 #define DiffEncodeFlag 1
+/* the state has out of band transitions. They can be covered by otherwise,
+ * so this can't be derived from trans, and a state without it doesn't
+ * match out of band input at all
+ */
+#define OOBTransFlag 2
 
 class State;
 
@@ -293,7 +298,9 @@ struct DiffDag {
  * audit: the audit permission mask for the state
  * accept: the accept permissions for the state
  * trans: set of transitions from this state
- * otherwise: the default state for transitions not in @trans
+ * otherwise: the default state for transitions not in @trans, including
+ *            out of band transitions if the state has OOBTransFlag
+ * flags: DiffEncodeFlag, OOBTransFlag
  * partition: Is a temporary work variable used during dfa minimization.
  *           it can be replaced with a map, but that is slower and uses more
  *           memory.
@@ -343,7 +350,7 @@ public:
 	}
 
 	int diff_weight(State *rel, int max_range, int upper_bound);
-	int make_relative(State *rel, int upper_bound);
+	int make_relative(State *rel, int oob_range, int upper_bound);
 	void flatten_relative(State *, int upper_bound);
 
 	bool apply_and_clear_deny(perms_t_Cache &cache)

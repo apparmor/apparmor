@@ -26,6 +26,7 @@
 #include <sys/types.h>
 
 #include <map>
+#include <set>
 #include <vector>
 
 #include "expr-tree.h"
@@ -68,6 +69,8 @@ class CHFA final {
       private:
 	transchar max_eq;
 	ssize_t first_free;
+	/* states whose base must be >= dfa.oob_range */
+	std::set<const State *> oob_base;
 };
 
 #endif /* __LIBAA_RE_CHFA_H */

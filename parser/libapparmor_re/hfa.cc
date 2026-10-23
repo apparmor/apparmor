@@ -221,11 +221,12 @@ int State::diff_weight(State *rel, int max_range, int upper_bound)
 /**
  * make_relative - Make this state relative to @rel
  * @rel: state to make this state relative too
+ * @oob_range: the largest out of band transition used in the dfa
  * @upper_bound: the largest value for an input transition (256 for a byte).
  *
  * @rel can be a relative (differentially compressed state)
  */
-int State::make_relative(State *rel, int upper_bound)
+int State::make_relative(State *rel, int oob_range, int upper_bound)
 {
 	int weight = 0;
 	int first = 0;
@@ -238,6 +239,11 @@ int State::make_relative(State *rel, int upper_bound)
 
 	if (rel->trans.begin()->first.c < 0)
 		first = rel->trans.begin()->first.c;
+	/* otherwise can cover out of band transitions, which would be
+	 * lost when otherwise becomes @rel, so check all of them
+	 */
+	if ((flags & OOBTransFlag) && -oob_range < first)
+		first = -oob_range;
 
 	flags |= DiffEncodeFlag;
 
@@ -415,14 +421,20 @@ void DFA::update_state_transitions(optflags const &opts, State *state)
 			throw error;
 		}
 
+		/* record out of band transitions even when otherwise covers
+		 * them, as without the flag the state won't match them
+		 */
+		if (j->first.c < 0) {
+			state->flags |= OOBTransFlag;
+			if (-j->first.c > oob_range)
+				oob_range = -j->first.c;
+		}
+
 		/* Don't insert transition that the otherwise transition
 		 * already covers
 		 */
-		if (target != state->otherwise) {
+		if (target != state->otherwise)
 			state->trans[j->first] = target;
-			if (j->first.c < 0 && -j->first.c > oob_range)
-				oob_range = -j->first.c;
-		}
 	}
 }
 
@@ -648,6 +660,12 @@ bool DFA::same_mappings(State *s1, State *s2)
 	 * equiv otherwise we always choose the same otherwise to avoid
 	 */
 	if (s1->otherwise->partition != s2->otherwise->partition)
+		return false;
+
+	/* a state without OOBTransFlag doesn't match out of band input,
+	 * one with it uses otherwise for out of band input not in trans
+	 */
+	if ((s1->flags & OOBTransFlag) != (s2->flags & OOBTransFlag))
 		return false;
 
 	StateTrans::const_iterator j1;
@@ -1087,7 +1105,7 @@ void DFA::diff_encode(optflags const &opts)
 	diffcount = 0;
 	for (int i = tail - 1; i > 1; i--) {
 		if (dag[i].rel) {
-			int weight = dag[i].state->make_relative(dag[i].rel, upper_bound);
+			int weight = dag[i].state->make_relative(dag[i].rel, oob_range, upper_bound);
 			aweight += weight;
 			diffcount++;
 		}
