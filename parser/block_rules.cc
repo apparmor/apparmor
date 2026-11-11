@@ -407,11 +407,6 @@ bool block_rules::add_proc_access(const char *rule)
 		return false;
 	}
 	new_ent = new file_rule(buffer, AA_MAY_READ, NULL);
-	if (!new_ent) {
-		free(buffer);
-		PERROR("Memory allocation error\n");
-		return false;
-	}
 	add_entry(new_ent);
 
 	/* allow probe if apparmor is enabled for the old interface */
@@ -421,11 +416,6 @@ bool block_rules::add_proc_access(const char *rule)
 		return false;
 	}
 	new_ent = new file_rule(buffer, AA_MAY_READ, NULL);
-	if (!new_ent) {
-		free(buffer);
-		PERROR("Memory allocation error\n");
-		return false;
-	}
 	add_entry(new_ent);
 
 	/* allow setting on new and old interfaces */
@@ -435,11 +425,6 @@ bool block_rules::add_proc_access(const char *rule)
 		return false;
 	}
 	new_ent = new file_rule(buffer, AA_MAY_WRITE, NULL);
-	if (!new_ent) {
-		free(buffer);
-		PERROR("Memory allocation error\n");
-		return false;
-	}
 	add_entry(new_ent);
 
 	return true;

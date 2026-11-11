@@ -1146,9 +1146,6 @@ link_rule: TOK_LINK opt_subset_flag id_or_var TOK_ARROW id_or_var TOK_END_OF_RUL
 		file_rule *entry;
 		PDEBUG("Matched: link tok_id (%s) -> (%s)\n", $3, $5);
 		entry = new file_rule($3, AA_LINK_BITS, $5);
-		if (!entry) {
-			yyerror(_("Memory allocation error."));
-		}
 		entry->subset = $2;
 		PDEBUG("rule.entry: link (%s)\n", entry->name);
 		$$ = entry;
@@ -1687,8 +1684,6 @@ change_profile: TOK_CHANGE_PROFILE opt_exec_mode opt_id opt_named_transition TOK
 		}
 
 		entry = new file_rule(target, perms, exec);
-		if (!entry)
-			yyerror(_("Memory allocation error."));
 
 		PDEBUG("change_profile.entry: (%s)\n", entry->name);
 		$$ = entry;

@@ -408,8 +408,6 @@ file_rule *do_file_rule(char *id, perm32_t perms, char *link_id, char *nt)
 	file_rule *entry;
 	PDEBUG("Matched: tok_id (%s) tok_perms (0x%x)\n", id, perms);
 	entry = new file_rule(id, perms, link_id);
-	if (!entry)
-		yyerror(_("Memory allocation error."));
 	entry->nt_name = nt;
 	PDEBUG("rule.entry: (%s)\n", entry->name);
 	return entry;

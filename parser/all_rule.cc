@@ -99,9 +99,6 @@ void all_rule::add_implied_rules(Profile &prof)
 		/* duplicate to other permission set */
 		perms |= perms << AA_OTHER_SHIFT;
 		entry = new file_rule(path, perms, NULL);
-		if (!entry) {
-			yyerror(_("Memory allocation error."));
-		}
 		if (!entry->add_prefix(*prefix, error)) {
 			yyerror(_("%s"), error);
 		}
@@ -130,9 +127,6 @@ void all_rule::add_implied_rules(Profile &prof)
 		/* duplicate to other permission set */
 		perms |= perms << AA_OTHER_SHIFT;
 		entry = new file_rule(path, perms, NULL);
-		if (!entry) {
-			yyerror(_("Memory allocation error."));
-		}
 		if (!entry->add_prefix(ix_prefix, error)) {
 			yyerror(_("%s"), error);
 		}
