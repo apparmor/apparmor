@@ -1,0 +1,9 @@
+#
+#=DESCRIPTION change_profile in a audit prefix block
+#=EXRESULT PASS
+#
+/usr/bin/foo {
+   audit {
+      change_profile unsafe /bin/bar -> /bin/foo,
+   }
+}

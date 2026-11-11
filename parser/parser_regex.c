@@ -44,6 +44,7 @@
 #include "policydb.h"
 #include "rule.h"
 #include "sha256.h"
+#include "file_rule.h"
 #ifdef USE_DFA_CACHE
 #include "block.h"
 #include "cond_expr.h"
@@ -656,7 +657,7 @@ static bool is_change_profile_perms(perm32_t perms)
 	return perms & AA_CHANGE_PROFILE;
 }
 
-bool process_dfa_entry(aare_rules *dfarules, struct cod_entry *entry)
+bool process_dfa_entry(aare_rules *dfarules, file_rule *entry)
 {
 	std::string tbuf;
 	pattern_t ptype;
@@ -827,7 +828,7 @@ int process_profile_regex(Profile *prof)
  * The cache uses a directory on disk (set via --dfa-cache-loc argument) to
  * persist across fork() children and across parser invocations.
  *
- * Cache key: FNV-1a hash of all expanded cod_entry fields (filename addressing).
+ * Cache key: FNV-1a hash of all expanded file rule fields (filename addressing).
  * Cache validation: SHA-256 of the serialized rule input stored in the header.
  * Cache file format: header + raw DFA blob + perms table.
  */
@@ -846,7 +847,7 @@ struct dfa_perms_header {
 /* FNV-1a add hash helper */
 #define FNV1A_ADD_TO_HASH(hash, val) do { (hash) ^= (uint64_t)(val); (hash) *= 0x100000001b3ULL; } while (0)
 
-/* Collect the blocks whose file rules (cod_entry) are compiled into the
+/* Collect the blocks whose file rules are compiled into the
  * profile's file DFA. Must walk the same blocks, in the same order, as
  * block::gen_policy_re(): the block itself, its subblocks, then the
  * selected branch of each conditional. Hats are separate profiles. */
@@ -861,17 +862,19 @@ static void collect_file_rule_blocks(block *b, std::vector<block *> &blocks)
 	}
 }
 
-/* Compute FNV-1a 64-bit hash of a profile's expanded file rules (cod_entry).
+/* Compute FNV-1a 64-bit hash of a profile's expanded file rules.
  * Used as the cache filename (fast addressing). */
 static uint64_t hash_profile_file_rules(Profile *profile)
 {
 	uint64_t hash = 0xcbf29ce484222325ULL;
-	struct cod_entry *entry;
 	std::vector<block *> blocks;
 
 	collect_file_rule_blocks(profile->main_block, blocks);
 	for (block *b : blocks) {
-		list_for_each(b->rules.entries, entry) {
+		for (rule_t *rule : b->rules.rule_ents) {
+			if (rule->skip() || !rule->is_type(RULE_TYPE_FILE))
+				continue;
+			file_rule *entry = rule_cast<file_rule *>(rule);
 			if (entry->name) {
 				for (const char *p = entry->name; *p; p++)
 					FNV1A_ADD_TO_HASH(hash, (unsigned char)*p);
@@ -909,7 +912,6 @@ static uint64_t hash_profile_file_rules(Profile *profile)
 static void compute_content_hash(Profile *profile, uint8_t digest[32])
 {
 	struct sha256_ctx ctx;
-	struct cod_entry *entry;
 	uint8_t sep = 0xff; /* field separator */
 	uint8_t null_marker = 0x00; /* marks a NULL field */
 	std::vector<block *> blocks;
@@ -918,7 +920,10 @@ static void compute_content_hash(Profile *profile, uint8_t digest[32])
 
 	collect_file_rule_blocks(profile->main_block, blocks);
 	for (block *b : blocks) {
-		list_for_each(b->rules.entries, entry) {
+		for (rule_t *rule : b->rules.rule_ents) {
+			if (rule->skip() || !rule->is_type(RULE_TYPE_FILE))
+				continue;
+			file_rule *entry = rule_cast<file_rule *>(rule);
 			if (entry->name)
 				sha256_update(&ctx, entry->name, strlen(entry->name) + 1);
 			else

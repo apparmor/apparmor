@@ -26,6 +26,7 @@
 #include "signal.h"
 #include "userns.h"
 #include "mount.h"
+#include "file_rule.h"
 
 #include <string.h>
 
@@ -89,7 +90,7 @@ void all_rule::add_implied_rules(Profile &prof)
 	//file no x
 	{
 		const char *error;
-		struct cod_entry *entry;
+		file_rule *entry;
 		char *path = strdup("/{**,}");
 		if (!path) {
 			yyerror(_("Memory allocation error."));
@@ -97,11 +98,11 @@ void all_rule::add_implied_rules(Profile &prof)
 		int perms = (AA_BASE_PERMS & ~(AA_EXEC_TYPE | AA_MAY_EXEC));
 		/* duplicate to other permission set */
 		perms |= perms << AA_OTHER_SHIFT;
-		entry = new_entry(path, perms, NULL);
+		entry = new file_rule(path, perms, NULL);
 		if (!entry) {
 			yyerror(_("Memory allocation error."));
 		}
-		if (!entry_add_prefix(entry, *prefix, error)) {
+		if (!entry->add_prefix(*prefix, error)) {
 			yyerror(_("%s"), error);
 		}
 		prof.main_block->add_entry(entry);
@@ -109,7 +110,7 @@ void all_rule::add_implied_rules(Profile &prof)
 	// lower priority ix
 	{
 		const char *error;
-		struct cod_entry *entry;
+		file_rule *entry;
 		char *path = strdup("/{**,}");
 		if (!path)
 			yyerror(_("Memory allocation error."));
@@ -128,11 +129,11 @@ void all_rule::add_implied_rules(Profile &prof)
 			perms |= AA_EXEC_INHERIT;
 		/* duplicate to other permission set */
 		perms |= perms << AA_OTHER_SHIFT;
-		entry = new_entry(path, perms, NULL);
+		entry = new file_rule(path, perms, NULL);
 		if (!entry) {
 			yyerror(_("Memory allocation error."));
 		}
-		if (!entry_add_prefix(entry, ix_prefix, error)) {
+		if (!entry->add_prefix(ix_prefix, error)) {
 			yyerror(_("%s"), error);
 		}
 		prof.main_block->add_entry(entry);

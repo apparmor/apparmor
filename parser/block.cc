@@ -109,7 +109,7 @@ rule_result_t block::gen_policy_re(Profile &prof)
 };
 
 
-void block::add_entry(struct cod_entry *entry)
+void block::add_entry(file_rule *entry)
 {
 	rules.add_entry(entry);
 }
@@ -295,9 +295,7 @@ int block::expand_variables(void)
 int block::apply_aliases(void)
 {
 	return for_each_recursive([](block *b) {
-		if (b->rules.entries) {
-			replace_entries_aliases(b->parent, b->rules.entries);
-		}
+		replace_entries_aliases(b->parent, b->rules.rule_ents);
 		return 0;
 	}, false, false);
 }
