@@ -435,8 +435,71 @@ fail:
 	return -1;
 }
 
-int _aa_overlaydirat_for_each(int dirfd[], int n, void *data,
-			int (* cb)(int, const char *, struct stat *, void *))
+/*
+ * readfileent - make a single entry list, for the file @name in @dirfd
+ * @name must be the name of a non directory entry in @dirfd, not a path
+ */
+static ssize_t readfileent(int dirfd, const char *name, struct dirent ***out)
+{
+	struct dirent **dents;
+	struct stat st;
+	size_t len = strlen(name);
+
+	*out = NULL;
+
+	if (len == 0 || strchr(name, '/')) {
+		errno = EINVAL;
+		return -1;
+	}
+	if (len >= sizeof(dents[0]->d_name)) {
+		errno = ENAMETOOLONG;
+		return -1;
+	}
+	if (fstatat(dirfd, name, &st, 0)) {
+		PDEBUG("stat of file entry '%s' failed: %m\n", name);
+		return -1;
+	}
+	if (S_ISDIR(st.st_mode)) {
+		errno = EISDIR;
+		return -1;
+	}
+
+	dents = calloc(1, sizeof(*dents));
+	if (!dents)
+		return -1;
+	dents[0] = calloc(1, sizeof(*dents[0]));
+	if (!dents[0]) {
+		free(dents);
+		return -1;
+	}
+	dents[0]->d_ino = st.st_ino;
+	dents[0]->d_type = DT_UNKNOWN;
+	memcpy(dents[0]->d_name, name, len + 1);
+
+	*out = dents;
+	return 1;
+}
+
+/**
+ * _aa_overlaydirat_for_each2 - iterate over an overlay calling cb for each entry
+ * @dirfd: the directories making up the overlay, in priority order
+ * @file: NULL, or an array of n entries. If file[i] is not NULL, then
+ *        overlay member i is the single file entry file[i] in dirfd[i]
+ *        instead of all the entries of dirfd[i]
+ * @n: number of members in the overlay
+ * @data: data passed to @cb
+ * @cb: callback, called with the dirfd of the member that the entry was
+ *      taken from
+ *
+ * The entries of all the overlay members are merged and @cb is called once
+ * for each entry name, in strcmp order. When multiple members contain an
+ * entry with the same name, only the entry of the first member is used.
+ *
+ * Returns: 0 on success, -1 on error with errno set
+ */
+int _aa_overlaydirat_for_each2(int dirfd[], const char *file[], int n,
+			       void *data,
+			       int (* cb)(int, const char *, struct stat *, void *))
 {
 	autofree struct overlaydir *overlay = NULL;
 	int i, j;
@@ -447,9 +510,12 @@ int _aa_overlaydirat_for_each(int dirfd[], int n, void *data,
 		struct dirent **list = NULL;
 		ssize_t n_list;
 
-		n_list = readdirfd(dirfd[i], &list, dentcmp);
+		if (file && file[i])
+			n_list = readfileent(dirfd[i], file[i], &list);
+		else
+			n_list = readdirfd(dirfd[i], &list, dentcmp);
 		if (n_list == -1) {
-			PDEBUG("scandirat of dirfd[%d] failed: %m\n", i);
+			PDEBUG("reading overlay member %d failed: %m\n", i);
 			rc = -1;
 			break;
 		}
@@ -490,6 +556,12 @@ int _aa_overlaydirat_for_each(int dirfd[], int n, void *data,
 	}
 
 	return rc;
+}
+
+int _aa_overlaydirat_for_each(int dirfd[], int n, void *data,
+			int (* cb)(int, const char *, struct stat *, void *))
+{
+	return _aa_overlaydirat_for_each2(dirfd, NULL, n, data, cb);
 }
 
 /**

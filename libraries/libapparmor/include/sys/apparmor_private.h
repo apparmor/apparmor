@@ -37,6 +37,9 @@ int _aa_dirat_for_each(int dirfd, const char *name, void *data,
 		       int (* cb)(int, const char *, struct stat *, void *));
 int _aa_overlaydirat_for_each(int dirfd[], int n, void *data,
 			int (* cb)(int, const char *, struct stat *, void *));
+int _aa_overlaydirat_for_each2(int dirfd[], const char *file[], int n,
+			       void *data,
+			       int (* cb)(int, const char *, struct stat *, void *));
 
 #define COMPR_USER_HDR_VERSION 1
 
