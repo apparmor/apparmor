@@ -292,59 +292,73 @@ static int insert(struct overlaydir **overlayptr, int *max_size, int *size,
 	struct overlaydir *overlay = *overlayptr;
 	int i, chunk = max(remaining, CHUNK);
 
-	if (size + 1 >= max_size) {
+	if (*size + 1 >= *max_size) {
 		struct overlaydir *tmp = reallocarray(overlay,
 						      *max_size + chunk,
 						      sizeof(*overlay));
 		if (tmp == NULL)
 			return -1;
 		overlay = tmp;
+		*max_size += chunk;
+		*overlayptr = overlay;
 	}
-	*max_size += chunk;
-	(*size)++;
 	for (i = *size; i > pos; i--)
 		overlay[i] = overlay[i - 1];
 	overlay[pos].dirfd = dirfd;
 	overlay[pos].dent = ent;
+	(*size)++;
 
-	*overlayptr = overlay;
 	return 0;
 }
 
-#define merge(overlay, n_overlay, max_size, list, n_list, dirfd)	\
-({									\
-	int y, z;							\
-	int rc = 0;							\
-									\
-	for (y = 0, z = 0; y < n_overlay && z < n_list; ) {		\
-		int res = strcmp(overlay[y].dent->d_name, list[z]->d_name);\
-		if (res < 0) {						\
-			y++;						\
-			continue;					\
-		} else if (res == 0) {					\
-			free(list[z]);					\
-			list[z] = NULL;					\
-			y++;						\
-			z++;						\
-		} else {						\
-			if ((rc = insert(&overlay, &max_size, &n_overlay, y,\
-					 n_list - z, dirfd, list[z])))	\
-				goto fail;				\
-			y++;						\
-			list[z++] = NULL;				\
-		}							\
-	}								\
-	while (z < n_list) {						\
-		if ((rc = insert(&overlay, &max_size, &n_overlay, y,	\
-				 n_list - z, dirfd,list[z])))		\
-			goto fail;					\
-		y++;							\
-		list[z++] = NULL;					\
-	}								\
-									\
-fail:									\
-	rc;								\
-})
+/*
+ * merge a sorted list of dir entries into the sorted overlay. Entries
+ * already in the overlay take precedence, so a duplicate entry from
+ * @list is dropped. Entries moved into the overlay, or dropped, are
+ * set to NULL in @list, so on failure the caller only needs to free
+ * the remaining non-NULL entries of @list.
+ */
+static int merge(struct overlaydir **overlay, int *n_overlay, int *max_size,
+		 struct dirent **list, int n_list, int dirfd)
+{
+	int y, z;
+
+	for (y = 0, z = 0; y < *n_overlay && z < n_list; ) {
+		int res = strcmp((*overlay)[y].dent->d_name, list[z]->d_name);
+		if (res < 0) {
+			y++;
+		} else if (res == 0) {
+			free(list[z]);
+			list[z] = NULL;
+			y++;
+			z++;
+		} else {
+			if (insert(overlay, max_size, n_overlay, y,
+				   n_list - z, dirfd, list[z]))
+				return -1;
+			y++;
+			list[z++] = NULL;
+		}
+	}
+	while (z < n_list) {
+		if (insert(overlay, max_size, n_overlay, y, n_list - z,
+			   dirfd, list[z]))
+			return -1;
+		y++;
+		list[z++] = NULL;
+	}
+
+	return 0;
+}
+
+/*
+ * merge() compares entries with strcmp, so the lists must be sorted
+ * with strcmp. alphasort uses strcoll which is locale dependent.
+ */
+static int dentcmp(const struct dirent **a, const struct dirent **b)
+{
+	return strcmp((*a)->d_name, (*b)->d_name);
+}
 
 static ssize_t readdirfd(int dirfd, struct dirent ***out,
 			  int (*dircmp)(const struct dirent **, const struct dirent **))
@@ -424,28 +438,35 @@ fail:
 int _aa_overlaydirat_for_each(int dirfd[], int n, void *data,
 			int (* cb)(int, const char *, struct stat *, void *))
 {
-	autofree struct dirent **list = NULL;
 	autofree struct overlaydir *overlay = NULL;
-	int i;
-	int n_list, size = 0, max_size = 0;
+	int i, j;
+	int size = 0, max_size = 0;
 	int rc = 0;
 
 	for (i = 0; i < n; i++) {
-		n_list = readdirfd(dirfd[i], &list, alphasort);
+		struct dirent **list = NULL;
+		ssize_t n_list;
+
+		n_list = readdirfd(dirfd[i], &list, dentcmp);
 		if (n_list == -1) {
 			PDEBUG("scandirat of dirfd[%d] failed: %m\n", i);
-			return -1;
+			rc = -1;
+			break;
 		}
-		if (merge(overlay, size, max_size, list, n_list, dirfd[i])) {
-			for (i = 0; i < n_list; i++)
-				free(list[i]);
-			for (i = 0; i < size; i++)
-				free(overlay[i].dent);
-			return -1;
-		}
+		rc = merge(&overlay, &size, &max_size, list, n_list, dirfd[i]);
+		for (j = 0; j < n_list; j++)
+			free(list[j]);
+		free(list);
+		if (rc)
+			break;
+	}
+	if (rc) {
+		for (j = 0; j < size; j++)
+			free(overlay[j].dent);
+		return -1;
 	}
 
-	for (rc = 0, i = 0; i < size; i++) {
+	for (i = 0; i < size; i++) {
 		/* Must cycle through all dirs so that each one is autofreed */
 		autofree struct dirent *dent = overlay[i].dent;
 		struct stat my_stat;
