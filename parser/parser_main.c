@@ -623,9 +623,20 @@ static int process_arg(int c, char *optarg)
 		display_version();
 		exit(0);
 		break;
-	case 'I':
-		add_search_dir(optarg);
+	case 'I': {
+		char **loc;
+		int i, n;
+
+		n = parse_overlayloc(optarg, &loc);
+		if (n == -1) {
+			PERROR("%s: Invalid --Include option '%s' %m\n", progname, optarg);
+			exit(1);
+		}
+		for (i = 0; i < n; i++)
+			add_search_dir(loc[i]);
+		free_overlayloc(loc, n);
 		break;
+	}
 	case 'b':
 		set_base_dir(optarg);
 		break;

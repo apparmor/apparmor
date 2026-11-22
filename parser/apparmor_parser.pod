@@ -190,7 +190,10 @@ defined as relative paths.
 =item -I n, --Include n
 
 Add element n to the search path when resolving #include directives
-defined as an absolute paths.
+defined as an absolute paths. n may be a list of elements separated by
+colons or commas, which are added to the search path in order, as if
+each was specified with its own -I option. A comma, colon, or backslash
+that is part of an element must be escaped with a backslash.
 
 =item -f n, --apparmorfs n
 
