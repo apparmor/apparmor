@@ -328,7 +328,8 @@ static void free_overlayloc(char **loc, int n)
 
 /**
  * parse_overlayloc - parse a list of overlay locations
- * @arg: the locations separated by commas, which can be escaped by \,
+ * @arg: the locations separated by commas or colons, which can be
+ *       escaped by \, and \:
  * @loc: returns an allocated array of the locations, in the order given
  *
  * Returns: the number of locations, or -1 on error with errno set
@@ -347,7 +348,7 @@ static int parse_overlayloc(const char *arg, char ***loc)
 				p++;
 			continue;
 		}
-		if (*p != ',' && *p != 0) {
+		if (*p != ',' && *p != ':' && *p != 0) {
 			p++;
 			continue;
 		}

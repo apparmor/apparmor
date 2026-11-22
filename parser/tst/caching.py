@@ -230,14 +230,44 @@ class AAParserEscapedAltCacheBasicTests(AAParserBasicCachingTests):
     def setUp(self):
         super().setUp()
 
-        alt_cache_loc = tempfile.mkdtemp(prefix='aa-alt,cache', dir=self.tmp_dir)
+        alt_cache_loc = tempfile.mkdtemp(prefix='aa-alt,cache:', dir=self.tmp_dir)
         os.chmod(alt_cache_loc, 0o755)
 
         self.unused_cache_loc = self.cache_dir
-        self.cmd_prefix.extend(('--cache-loc', alt_cache_loc.replace(',', '\\,')))
+        escaped = alt_cache_loc.replace(',', '\\,').replace(':', '\\:')
+        self.cmd_prefix.extend(('--cache-loc', escaped))
         self.cache_dir = self.get_cache_dir()
         if not self.cache_dir.startswith(alt_cache_loc + '/'):
             self.fail("cache dir '{}' not in '{}'".format(self.cache_dir, alt_cache_loc))
+
+    def tearDown(self):
+        if os.listdir(self.unused_cache_loc):
+            self.fail("original cache dir '{}' not empty".format(self.unused_cache_loc))
+        super().tearDown()
+
+
+class AAParserColonAltCacheBasicTests(AAParserBasicCachingTests):
+    """Same tests as above, but with colon separated alternate cache locations"""
+
+    def setUp(self):
+        super().setUp()
+
+        alt_cache_loc = tempfile.mkdtemp(prefix='aa-alt-cache', dir=self.tmp_dir)
+        os.chmod(alt_cache_loc, 0o755)
+        ro_cache_loc = tempfile.mkdtemp(prefix='aa-ro-cache', dir=self.tmp_dir)
+        os.chmod(ro_cache_loc, 0o755)
+
+        self.unused_cache_loc = self.cache_dir
+        self.cmd_prefix.extend(('--cache-loc', alt_cache_loc + ':' + ro_cache_loc))
+        # --print-cache-dir prints one line per cache location
+        dirs = self.get_cache_dir().splitlines()
+        if len(dirs) != 2:
+            self.fail("expected 2 cache dirs, got '{}'".format(dirs))
+        self.cache_dir = dirs[0]
+        if not self.cache_dir.startswith(alt_cache_loc + '/'):
+            self.fail("cache dir '{}' not in '{}'".format(self.cache_dir, alt_cache_loc))
+        if not dirs[1].startswith(ro_cache_loc + '/'):
+            self.fail("cache dir '{}' not in '{}'".format(dirs[1], ro_cache_loc))
 
     def tearDown(self):
         if os.listdir(self.unused_cache_loc):
@@ -583,6 +613,7 @@ def main():
     test_suite.addTest(unittest.TestLoader().loadTestsFromTestCase(AAParserBasicCachingTests))
     test_suite.addTest(unittest.TestLoader().loadTestsFromTestCase(AAParserAltCacheBasicTests))
     test_suite.addTest(unittest.TestLoader().loadTestsFromTestCase(AAParserEscapedAltCacheBasicTests))
+    test_suite.addTest(unittest.TestLoader().loadTestsFromTestCase(AAParserColonAltCacheBasicTests))
     test_suite.addTest(unittest.TestLoader().loadTestsFromTestCase(AAParserCreateCacheBasicTestsCacheExists))
     test_suite.addTest(unittest.TestLoader().loadTestsFromTestCase(AAParserCreateCacheBasicTestsCacheNotExist))
     test_suite.addTest(unittest.TestLoader().loadTestsFromTestCase(AAParserCreateCacheAltCacheTestsCacheNotExist))
