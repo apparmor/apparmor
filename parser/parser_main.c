@@ -316,50 +316,64 @@ static char *copy_loc(const char *start, const char *end)
 	return tmp;
 }
 
-/* Parse comma separated cachelocations. Commas can be escaped by \, */
-static int parse_cacheloc(const char *arg, const char **cacheloc, int max_size)
+/* free a location list returned by parse_overlayloc() */
+static void free_overlayloc(char **loc, int n)
+{
+	int i;
+
+	for (i = 0; i < n; i++)
+		free(loc[i]);
+	free(loc);
+}
+
+/**
+ * parse_overlayloc - parse a list of overlay locations
+ * @arg: the locations separated by commas, which can be escaped by \,
+ * @loc: returns an allocated array of the locations, in the order given
+ *
+ * Returns: the number of locations, or -1 on error with errno set
+ */
+static int parse_overlayloc(const char *arg, char ***loc)
 {
 	const char *s = arg;
 	const char *p = arg;
+	char **vec = NULL;
 	int n = 0;
 
-	while(*p) {
+	for (;;) {
 		if (*p == '\\') {
 			p++;
 			if (*p != 0)
 				p++;
-		} else if (*p == ',') {
-			if (p != s) {
-				char *tmp;
-				if (n == max_size) {
-					errno = E2BIG;
-					return -1;
-				}
-				tmp = copy_loc(s, p);
-				if (tmp == NULL)
-					return -1;
-				cacheloc[n] = tmp;
-				n++;
-			}
-			p++;
-			s = p;
-		} else
-			p++;
-	}
-	if (p != s) {
-		char *tmp;
-		if (n == max_size) {
-			errno = E2BIG;
-			return -1;
+			continue;
 		}
-		tmp = copy_loc(s, p);
-		if (tmp == NULL)
-			return -1;
-		cacheloc[n] = tmp;
-		n++;
+		if (*p != ',' && *p != 0) {
+			p++;
+			continue;
+		}
+		if (p != s) {
+			char **tmp = (char **) reallocarray(vec, n + 1,
+							    sizeof(*vec));
+			if (tmp == NULL)
+				goto fail;
+			vec = tmp;
+			vec[n] = copy_loc(s, p);
+			if (vec[n] == NULL)
+				goto fail;
+			n++;
+		}
+		if (*p == 0)
+			break;
+		p++;
+		s = p;
 	}
 
+	*loc = vec;
 	return n;
+
+fail:
+	free_overlayloc(vec, n);
+	return -1;
 }
 
 /* Treat conf file like options passed on command line
@@ -822,13 +836,26 @@ static int process_arg(int c, char *optarg)
 	case ARG_SKIP_BAD_CACHE_REBUILD:
 		skip_bad_cache_rebuild = 1;
 		break;
-	case 'L':
-		cacheloc_n = parse_cacheloc(optarg, cacheloc, MAX_CACHE_LOCS);
-		if (cacheloc_n == -1) {
+	case 'L': {
+		char **loc;
+		int i, n;
+
+		n = parse_overlayloc(optarg, &loc);
+		if (n > MAX_CACHE_LOCS) {
+			free_overlayloc(loc, n);
+			errno = E2BIG;
+			n = -1;
+		}
+		if (n == -1) {
 			PERROR("%s: Invalid --cacheloc option '%s' %m\n", progname, optarg);
 			exit(1);
 		}
+		for (i = 0; i < n; i++)
+			cacheloc[i] = loc[i];
+		free(loc);
+		cacheloc_n = n;
 		break;
+	}
 	case 'Q':
 		kernel_load = 0;
 		break;
