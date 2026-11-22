@@ -224,6 +224,27 @@ class AAParserAltCacheBasicTests(AAParserBasicCachingTests):
         super().tearDown()
 
 
+class AAParserEscapedAltCacheBasicTests(AAParserBasicCachingTests):
+    """Same tests as above, but with an alternate cache location containing an escaped separator"""
+
+    def setUp(self):
+        super().setUp()
+
+        alt_cache_loc = tempfile.mkdtemp(prefix='aa-alt,cache', dir=self.tmp_dir)
+        os.chmod(alt_cache_loc, 0o755)
+
+        self.unused_cache_loc = self.cache_dir
+        self.cmd_prefix.extend(('--cache-loc', alt_cache_loc.replace(',', '\\,')))
+        self.cache_dir = self.get_cache_dir()
+        if not self.cache_dir.startswith(alt_cache_loc + '/'):
+            self.fail("cache dir '{}' not in '{}'".format(self.cache_dir, alt_cache_loc))
+
+    def tearDown(self):
+        if os.listdir(self.unused_cache_loc):
+            self.fail("original cache dir '{}' not empty".format(self.unused_cache_loc))
+        super().tearDown()
+
+
 class AAParserCreateCacheBasicTestsCacheExists(AAParserBasicCachingTests):
     """Same tests as above, but with create cache option on the command line and the cache already exists"""
 
@@ -561,6 +582,7 @@ def main():
     test_suite = unittest.TestSuite()
     test_suite.addTest(unittest.TestLoader().loadTestsFromTestCase(AAParserBasicCachingTests))
     test_suite.addTest(unittest.TestLoader().loadTestsFromTestCase(AAParserAltCacheBasicTests))
+    test_suite.addTest(unittest.TestLoader().loadTestsFromTestCase(AAParserEscapedAltCacheBasicTests))
     test_suite.addTest(unittest.TestLoader().loadTestsFromTestCase(AAParserCreateCacheBasicTestsCacheExists))
     test_suite.addTest(unittest.TestLoader().loadTestsFromTestCase(AAParserCreateCacheBasicTestsCacheNotExist))
     test_suite.addTest(unittest.TestLoader().loadTestsFromTestCase(AAParserCreateCacheAltCacheTestsCacheNotExist))

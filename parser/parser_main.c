@@ -298,6 +298,24 @@ optflag_table_t warnflag_table[] = {
 };
 
 
+/* copy the location from @start to @end, removing escapes */
+static char *copy_loc(const char *start, const char *end)
+{
+	char *tmp, *t;
+
+	tmp = (char *) malloc(end - start + 1);
+	if (tmp == NULL)
+		return NULL;
+	for (t = tmp; start < end; start++) {
+		if (*start == '\\' && start + 1 < end)
+			start++;
+		*t++ = *start;
+	}
+	*t = 0;
+
+	return tmp;
+}
+
 /* Parse comma separated cachelocations. Commas can be escaped by \, */
 static int parse_cacheloc(const char *arg, const char **cacheloc, int max_size)
 {
@@ -307,7 +325,8 @@ static int parse_cacheloc(const char *arg, const char **cacheloc, int max_size)
 
 	while(*p) {
 		if (*p == '\\') {
-			if (*(p + 1) != 0)
+			p++;
+			if (*p != 0)
 				p++;
 		} else if (*p == ',') {
 			if (p != s) {
@@ -316,11 +335,9 @@ static int parse_cacheloc(const char *arg, const char **cacheloc, int max_size)
 					errno = E2BIG;
 					return -1;
 				}
-				tmp = (char *) malloc(p - s + 1);
+				tmp = copy_loc(s, p);
 				if (tmp == NULL)
 					return -1;
-				memcpy(tmp, s, p - s);
-				tmp[p - s] = 0;
 				cacheloc[n] = tmp;
 				n++;
 			}
@@ -335,11 +352,9 @@ static int parse_cacheloc(const char *arg, const char **cacheloc, int max_size)
 			errno = E2BIG;
 			return -1;
 		}
-		tmp = (char *) malloc(p - s + 1);
+		tmp = copy_loc(s, p);
 		if (tmp == NULL)
 			return -1;
-		memcpy(tmp, s, p - s);
-		tmp[p - s] = 0;
 		cacheloc[n] = tmp;
 		n++;
 	}
