@@ -302,6 +302,65 @@ class AAParserCreateCacheAltCacheTestsCacheNotExist(AAParserBasicCachingTests):
         self.cmd_prefix.append('--create-cache-dir')
 
 
+class AAParserOverlayTests(AAParserCachingCommon):
+    """Tests for profiles specified as an overlay of locations"""
+
+    def setUp(self):
+        super().setUp()
+
+        self.upper = os.path.join(self.tmp_dir, 'upper')
+        self.lower = os.path.join(self.tmp_dir, 'lower')
+        os.mkdir(self.upper)
+        os.mkdir(self.lower)
+        # same file name in both, different profile in each
+        testlib.write_file(self.upper, PROFILE, PROFILE_CONTENTS.replace('/bin/pingy', '/bin/upper'))
+        testlib.write_file(self.lower, PROFILE, PROFILE_CONTENTS.replace('/bin/pingy', '/bin/lower'))
+        testlib.write_file(self.lower, 'only.lower', PROFILE_CONTENTS.replace('/bin/pingy', '/bin/only_lower'))
+
+    def names(self, overlay):
+        cmd = list(self.cmd_prefix)
+        cmd.extend(('-N', overlay))
+        rc, out, err = self._run_cmd(cmd)
+        self.assertEqual(rc, 0, "Command run: {}\nOutput: {}{}".format(' '.join(cmd), out, err))
+        return sorted(out.split())
+
+    def test_overlay_colon(self):
+        """test the first location shadows entries in later locations"""
+
+        self.assertEqual(self.names(self.upper + ':' + self.lower), ['/bin/only_lower', '/bin/upper'])
+
+    def test_overlay_comma(self):
+        """test overlay locations can be separated by a comma"""
+
+        self.assertEqual(self.names(self.upper + ',' + self.lower), ['/bin/only_lower', '/bin/upper'])
+
+    def test_overlay_order(self):
+        """test the order of the locations determines priority"""
+
+        self.assertEqual(self.names(self.lower + ':' + self.upper), ['/bin/lower', '/bin/only_lower'])
+
+    def test_overlay_file(self):
+        """test a file location shadows an entry of the same name in a later dir"""
+
+        overlay = os.path.join(self.upper, PROFILE) + ':' + self.lower
+        self.assertEqual(self.names(overlay), ['/bin/only_lower', '/bin/upper'])
+
+    def test_overlay_missing_location(self):
+        """test locations that do not exist are skipped"""
+
+        overlay = os.path.join(self.tmp_dir, 'missing') + ':' + self.lower
+        self.assertEqual(self.names(overlay), ['/bin/lower', '/bin/only_lower'])
+
+    def test_overlay_shared_cache(self):
+        """test entries share cache files whichever location they come from"""
+
+        cmd = list(self.cmd_prefix)
+        cmd.extend(('-q', '--write-cache', '-r', self.upper + ':' + self.lower))
+        self.run_cmd_check(cmd)
+        cached = sorted(f for f in os.listdir(self.cache_dir) if not f.startswith('.'))
+        self.assertEqual(cached, sorted((PROFILE, 'only.lower')))
+
+
 class AAParserCachingTests(AAParserCachingCommon):
 
     def setUp(self):
@@ -617,6 +676,7 @@ def main():
     test_suite.addTest(unittest.TestLoader().loadTestsFromTestCase(AAParserCreateCacheBasicTestsCacheExists))
     test_suite.addTest(unittest.TestLoader().loadTestsFromTestCase(AAParserCreateCacheBasicTestsCacheNotExist))
     test_suite.addTest(unittest.TestLoader().loadTestsFromTestCase(AAParserCreateCacheAltCacheTestsCacheNotExist))
+    test_suite.addTest(unittest.TestLoader().loadTestsFromTestCase(AAParserOverlayTests))
     test_suite.addTest(unittest.TestLoader().loadTestsFromTestCase(AAParserCachingTests))
     test_suite.addTest(unittest.TestLoader().loadTestsFromTestCase(AAParserAltCacheTests))
     try:

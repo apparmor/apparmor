@@ -1714,11 +1714,26 @@ static void auto_tune_parameters(void)
 struct dir_cb_data {
 	aa_kernel_interface *kernel_interface;
 	const char *dirname;	/* name of the parent dir */
+	int n;			/* number of overlay members, 0 if not overlay */
+	int *dirfd;		/* dirfd of each overlay member */
+	char **dirnames;	/* dir name of each overlay member */
 	aa_policy_cache *policy_cache;	/* policy_cache to use */
 };
 
+/* find the name of the dir that the callback's @dirfd refers to */
+static const char *cb_dirname(struct dir_cb_data *cb_data, int dirfd)
+{
+	int i;
+
+	for (i = 0; i < cb_data->n; i++) {
+		if (cb_data->dirfd[i] == dirfd)
+			return cb_data->dirnames[i];
+	}
+	return cb_data->dirname;
+}
+
 /* data - pointer to a dir_cb_data */
-static int process_cb(int dirfd aa_unused, const char *name, struct stat *st,
+static int process_cb(int dirfd, const char *name, struct stat *st,
 		      void *data)
 {
 	int rc = 0;
@@ -1728,7 +1743,8 @@ static int process_cb(int dirfd aa_unused, const char *name, struct stat *st,
 	if (!S_ISDIR(st->st_mode) && !is_blacklisted(name, NULL)) {
 		struct dir_cb_data *cb_data = (struct dir_cb_data *)data;
 		autofree char *path = NULL;
-		if (asprintf(&path, "%s/%s", cb_data->dirname, name) < 0) {
+		if (asprintf(&path, "%s/%s", cb_dirname(cb_data, dirfd),
+			     name) < 0) {
 			PERROR(_("Out of memory"));
 			handle_work_result(errno);
 			return -1;
@@ -1745,6 +1761,96 @@ static int process_cb(int dirfd aa_unused, const char *name, struct stat *st,
 						path, cb_data->policy_cache),
 					handle_work_result);
 		}
+	}
+	return rc;
+}
+
+/**
+ * process_overlay - process the profiles of an overlay of policy locations
+ * @loc: the overlay locations in priority order
+ * @n: number of locations
+ * @cb_data: callback data, the overlay fields are filled in here
+ *
+ * Each location is either a directory, or a file. A file overlays the
+ * entry with the same name in the lower directories. When multiple
+ * locations contain an entry with the same name only the entry from
+ * the first location is processed. Locations that do not exist are
+ * skipped.
+ *
+ * Returns: 0 on success, else -1 with errno set
+ */
+static int process_overlay(char **loc, int n, struct dir_cb_data *cb_data)
+{
+	autofree int *dirfd = NULL;
+	autofree const char **file = NULL;
+	autofree char **dirnames = NULL;
+	int i, members = 0, rc = -1;
+
+	dirfd = (int *) calloc(n, sizeof(*dirfd));
+	file = (const char **) calloc(n, sizeof(*file));
+	dirnames = (char **) calloc(n, sizeof(*dirnames));
+	if (!dirfd || !file || !dirnames) {
+		errno = ENOMEM;
+		return -1;
+	}
+
+	for (i = 0; i < n; i++) {
+		struct stat st;
+		char *slash;
+
+		if (stat(loc[i], &st) == -1) {
+			if (errno != ENOENT)
+				goto out;
+			PDEBUG("overlay location '%s' not found, skipping\n",
+			       loc[i]);
+			continue;
+		}
+		if (S_ISDIR(st.st_mode)) {
+			dirnames[members] = strdup(loc[i]);
+		} else {
+			/* split into the parent dir and the file name */
+			slash = strrchr(loc[i], '/');
+			if (!slash)
+				dirnames[members] = strdup(".");
+			else if (slash == loc[i])
+				dirnames[members] = strdup("/");
+			else
+				dirnames[members] = strndup(loc[i], slash - loc[i]);
+			file[members] = slash ? slash + 1 : loc[i];
+		}
+		if (!dirnames[members]) {
+			errno = ENOMEM;
+			goto out;
+		}
+		dirfd[members] = open(dirnames[members],
+				      O_RDONLY | O_CLOEXEC | O_DIRECTORY);
+		if (dirfd[members] == -1) {
+			free(dirnames[members]);
+			dirnames[members] = NULL;
+			goto out;
+		}
+		members++;
+	}
+	if (members == 0) {
+		errno = ENOENT;
+		goto out;
+	}
+
+	cb_data->n = members;
+	cb_data->dirfd = dirfd;
+	cb_data->dirnames = dirnames;
+	rc = overlaydirat_for_each(dirfd, file, members, cb_data, process_cb);
+	cb_data->n = 0;
+	cb_data->dirfd = NULL;
+	cb_data->dirnames = NULL;
+
+out:
+	for (i = 0; i < members; i++) {
+		int save = errno;
+
+		close(dirfd[i]);
+		free(dirnames[i]);
+		errno = save;
 	}
 	return rc;
 }
@@ -1942,17 +2048,50 @@ int main(int argc, char *argv[])
 	retval = last_error = 0;
 	for (i = optind; i <= argc; i++) {
 		struct stat stat_file;
+		char **loc = NULL;
+		int loc_n = 0;
 
-		if (i < argc && !(profilename = strdup(argv[i]))) {
-			perror("strdup");
-			last_error = ENOMEM;
-			if (abort_on_error)
-				break;
-			continue;
-		}
 		/* skip stdin if we've seen other command line arguments */
 		if (i == argc && optind != argc)
 			goto cleanup;
+
+		if (i < argc) {
+			loc_n = parse_overlayloc(argv[i], &loc);
+			if (loc_n == 0)
+				errno = EINVAL;
+			if (loc_n <= 0) {
+				last_error = errno;
+				PERROR("Invalid input '%s': %m\n", argv[i]);
+				if (abort_on_error)
+					break;
+				goto cleanup;
+			}
+		}
+
+		if (loc_n > 1) {
+			struct dir_cb_data cb_data;
+
+			/* used in warning messages, as for a dir */
+			profilename = strdup(argv[i]);
+			memset(&cb_data, 0, sizeof(struct dir_cb_data));
+			cb_data.policy_cache = policy_cache;
+			cb_data.kernel_interface = kernel_interface;
+			if ((retval = process_overlay(loc, loc_n, &cb_data))) {
+				last_error = errno;
+				PERROR("There was an error while loading profiles from %s\n",
+				       argv[i]);
+				if (abort_on_error)
+					break;
+			}
+			goto cleanup;
+		}
+		if (loc_n == 1) {
+			/* take ownership of the single location */
+			profilename = loc[0];
+			free(loc);
+			loc = NULL;
+			loc_n = 0;
+		}
 
 		if (profilename && stat(profilename, &stat_file) == -1) {
 			last_error = errno;
@@ -1994,6 +2133,7 @@ int main(int argc, char *argv[])
 		}
 
 	cleanup:
+		free_overlayloc(loc, loc_n);
 		if (profilename)
 			free(profilename);
 		profilename = NULL;

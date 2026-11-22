@@ -43,6 +43,17 @@ int dirat_for_each(int dirfd, const char *name, void *data,
 	return retval;
 }
 
+int overlaydirat_for_each(int dirfd[], const char *file[], int n, void *data,
+			  int (* cb)(int, const char *, struct stat *, void *))
+{
+	int retval = _aa_overlaydirat_for_each2(dirfd, file, n, data, cb);
+
+	if (retval)
+		PDEBUG("overlaydirat_for_each failed: %m\n");
+
+	return retval;
+}
+
 int write_compressed_with_user_header(int fd, const char *compressed,
 				      size_t compressed_size,
 				      uint8_t compress_level)

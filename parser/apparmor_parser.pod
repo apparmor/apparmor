@@ -48,6 +48,19 @@ B<apparmor_parser> will try to do a profile load for each file in the
 directory that is not a dot file, or explicitly black listed (*.dpkg-new,
 *.dpkg-old, *.dpkg-dist, *.dpkg-bak, *.dpkg-remove, *.pacsave, *.pacnew,
 *.rpmnew, *.rpmsave, *.orig, *.rej, *~).
+
+A profile argument may also be an overlay of locations, a list of
+directories and files separated by colons or commas, similar to the
+shell $PATH variable, eg. /etc/apparmor.d:/usr/share/apparmor.d. The
+entries of the locations are combined, and when more than one location
+contains an entry with the same name only the entry from the location
+listed first is used. A file location overlays the entry with the same
+name in the directories listed after it. Locations that do not exist are
+skipped. Since the profiles are cached by file name, an entry shares the
+same cache file whichever location it is taken from. A comma, colon, or
+backslash that is part of a location name must be escaped with a
+backslash.
+
 The B<apparmor_parser> will fall back to taking input from standard input if
 a profile or directory is not supplied.
 
