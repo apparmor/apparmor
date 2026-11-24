@@ -255,6 +255,18 @@ static int file_comp(const void *c1, const void *c2)
 	e2 = (struct cod_entry **)c2;
 	int res = 0;
 
+	/* change_profile entries must not be merged with other file
+	 * entries. Their perms are not compared, and an entry with
+	 * change_profile perms is only processed as a change_profile
+	 * rule, so the file perms of the other entry would be dropped.
+	 * This also keeps the onexec of a change_profile entry (in the
+	 * link_name union) from being compared with a link name.
+	 */
+	res = (int) (((*e1)->perms & AA_CHANGE_PROFILE) != 0) -
+	      (int) (((*e2)->perms & AA_CHANGE_PROFILE) != 0);
+	if (res)
+		return res;
+
 	if ((*e1)->link_name) {
 		if ((*e2)->link_name)
 			res = strrcmp((*e1)->link_name, (*e1)->llen,

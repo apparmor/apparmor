@@ -906,6 +906,11 @@ verify_binary_inequality "'$p1'x'$p2' change_profile /** == change_profile /** -
 			 "/t { $p1 change_profile /**, }" \
 			 "/t { $p2 change_profile unsafe /**, }"
 
+# a change_profile rule must not be merged with a file rule of the same name
+verify_binary_inequality "'$p1'x'$p2' change_profile does not merge with file rule" \
+			 "/t { $p1 change_profile -> /usr/bin/foo, }" \
+			 "/t { $p2 /usr/bin/foo r, change_profile -> /usr/bin/foo, }"
+
 verify_binary_equality "'$p1'x'$p2' profile name is hname in rule" \
 	":ns:/hname { $p1 signal peer=/hname, }" \
 	":ns:/hname { $p2 signal peer=@{profile_name}, }"
