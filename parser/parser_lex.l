@@ -214,6 +214,14 @@ void include_filename(char *filename, int search, bool if_exists)
 			yyerror(_("Could not process include directory"
 				  " '%s' in '%s'"), fullpath, filename);;
 		}
+	} else {
+		/* Nothing to include. This is how a whiteout, a symlink
+		 * to /dev/null, is handled. The search for the include
+		 * stops at the whiteout, so it masks the include in the
+		 * following search dirs.
+		 */
+		PDEBUG("Ignoring non regular include \"%s\"\n", fullpath);
+		fclose(include_file);
 	}
 
 	return;

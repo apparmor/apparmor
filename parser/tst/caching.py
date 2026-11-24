@@ -386,6 +386,52 @@ class AAParserOverlayTests(AAParserCachingCommon):
         self.assertEqual(cached, sorted((PROFILE, 'only.lower')))
 
 
+class AAParserIncludeWhiteoutTests(AAParserCachingCommon):
+    """Tests for whiteouts in the include search path"""
+
+    def setUp(self):
+        super().setUp()
+
+        self.upper = os.path.join(self.tmp_dir, 'inc-upper')
+        self.lower = os.path.join(self.tmp_dir, 'inc-lower')
+        for d in (self.upper, self.lower):
+            os.mkdir(d)
+        os.mkdir(os.path.join(self.lower, 'inc.d'))
+        self.write_inc(self.lower, 'inc.d/a', 'a_lower')
+        self.write_inc(self.lower, 'inc', 'inc_lower')
+        self.main = testlib.write_file(self.tmp_dir, 'main', '#include <inc.d>\n#include <inc>\n')
+
+    def write_inc(self, d, name, profile):
+        testlib.write_file(d, name, '/bin/%s {\n  capability setuid,\n}\n' % profile)
+
+    def names(self, *include):
+        cmd = list(self.cmd_prefix)
+        for i in include:
+            cmd.extend(('-I', i))
+        cmd.extend(('-N', self.main))
+        rc, out, err = self._run_cmd(cmd)
+        self.assertEqual(rc, 0, "Command run: {}\nOutput: {}{}".format(' '.join(cmd), out, err))
+        return sorted(out.split())
+
+    def test_include_no_whiteout(self):
+        """test includes are found in a lower search dir"""
+
+        expected = ['/bin/a_lower', '/bin/inc_lower']
+        self.assertEqual(self.names(self.upper + ':' + self.lower), expected)
+
+    def test_include_whiteout_file(self):
+        """test a whiteout masks a lower include file"""
+
+        os.symlink('/dev/null', os.path.join(self.upper, 'inc'))
+        self.assertEqual(self.names(self.upper + ':' + self.lower), ['/bin/a_lower'])
+
+    def test_include_whiteout_dir(self):
+        """test a whiteout masks a lower include dir"""
+
+        os.symlink('/dev/null', os.path.join(self.upper, 'inc.d'))
+        self.assertEqual(self.names(self.upper, self.lower), ['/bin/inc_lower'])
+
+
 class AAParserCachingTests(AAParserCachingCommon):
 
     def setUp(self):
@@ -702,6 +748,7 @@ def main():
     test_suite.addTest(unittest.TestLoader().loadTestsFromTestCase(AAParserCreateCacheBasicTestsCacheNotExist))
     test_suite.addTest(unittest.TestLoader().loadTestsFromTestCase(AAParserCreateCacheAltCacheTestsCacheNotExist))
     test_suite.addTest(unittest.TestLoader().loadTestsFromTestCase(AAParserOverlayTests))
+    test_suite.addTest(unittest.TestLoader().loadTestsFromTestCase(AAParserIncludeWhiteoutTests))
     test_suite.addTest(unittest.TestLoader().loadTestsFromTestCase(AAParserCachingTests))
     test_suite.addTest(unittest.TestLoader().loadTestsFromTestCase(AAParserAltCacheTests))
     try:

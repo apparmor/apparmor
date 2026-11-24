@@ -197,6 +197,11 @@ colons or commas, which are added to the search path in order, as if
 each was specified with its own -I option. A comma, colon, or backslash
 that is part of an element must be escaped with a backslash.
 
+An include is taken from the first element of the search path that
+contains it. An include that is a symlink to /dev/null is a whiteout, it
+masks the include of the same name in the following elements, and
+nothing is included for it.
+
 =item -f n, --apparmorfs n
 
 Set the location of the apparmor security filesystem (default is
