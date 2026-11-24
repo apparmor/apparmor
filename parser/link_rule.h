@@ -63,6 +63,14 @@ public:
 	const char *target_name(void) const override { return link_name; }
 	bool target_subset(void) const override { return subset; }
 
+	void dfa_cache_key(std::string &key) const override
+	{
+		file_rule::dfa_cache_key(key);
+		key.push_back('l');
+		dfa_key_add_str(key, link_name);
+		dfa_key_add(key, subset);
+	}
+
 	ostream &dump(ostream &os) override;
 	rule_result_t gen_policy_re(Profile &prof) override;
 };

@@ -248,6 +248,28 @@ ostream &file_rule::dump(ostream &os)
 	return os;
 }
 
+/* a NULL string is distinguished from an empty one by a tag */
+void dfa_key_add_str(std::string &key, const char *s)
+{
+	if (!s) {
+		key.push_back('\0');
+		return;
+	}
+	key.push_back('\1');
+	key.append(s, strlen(s) + 1);
+}
+
+void file_rule::dfa_cache_key(std::string &key) const
+{
+	key.push_back('f');
+	dfa_key_add_str(key, name);
+	dfa_key_add(key, perms);
+	dfa_key_add(key, audit.audit);
+	dfa_key_add(key, rule_mode);
+	dfa_key_add(key, priority);
+	dfa_key_add_str(key, nt_name);
+}
+
 int file_rule::cmp(rule_t const &rhs) const
 {
 	int res = rule_t::cmp(rhs);

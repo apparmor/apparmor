@@ -18,6 +18,8 @@
 #ifndef __AA_FILE_RULE_H
 #define __AA_FILE_RULE_H
 
+#include <string>
+
 #include "immunix.h"
 #include "parser.h"
 #include "rule.h"
@@ -33,6 +35,14 @@ class link_rule;
 
 /* compare two optional names in reverse, a NULL name sorts first */
 int cmp_opt_name(const char *a, const char *b);
+
+/* append values to a dfa cache key, see file_rule::dfa_cache_key() */
+void dfa_key_add_str(std::string &key, const char *s);
+template <typename T>
+void dfa_key_add(std::string &key, const T &val)
+{
+	key.append((const char *) &val, sizeof(val));
+}
 
 class file_rule: public perms_rule_t {
 public:
@@ -99,6 +109,14 @@ public:
 
 	bool is_mergeable(void) override { return true; }
 	int cmp(rule_t const &rhs) const override;
+
+	/* Append everything that affects the dfa generated for the rule
+	 * to key. The key of a profile's file rules addresses and
+	 * validates the dfa cache. Rule types sharing the file rule type
+	 * must extend it with a tag and their own fields, so that rules
+	 * of different types never produce the same key.
+	 */
+	virtual void dfa_cache_key(std::string &key) const;
 
 protected:
 	/* for rule types sharing the file rule type, no link part */

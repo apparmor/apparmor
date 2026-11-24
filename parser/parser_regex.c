@@ -705,8 +705,9 @@ int process_profile_regex(Profile *prof)
  * The cache uses a directory on disk (set via --dfa-cache-loc argument) to
  * persist across fork() children and across parser invocations.
  *
- * Cache key: FNV-1a hash of all expanded file rule fields (filename addressing).
- * Cache validation: SHA-256 of the serialized rule input stored in the header.
+ * Cache key: the expanded file rules serialized by file_rule::dfa_cache_key()
+ * Cache filename: FNV-1a hash of the cache key (fast addressing).
+ * Cache validation: SHA-256 of the cache key stored in the header.
  * Cache file format: header + raw DFA blob + perms table.
  */
 
@@ -739,11 +740,14 @@ static void collect_file_rule_blocks(block *b, std::vector<block *> &blocks)
 	}
 }
 
-/* Compute FNV-1a 64-bit hash of a profile's expanded file rules.
- * Used as the cache filename (fast addressing). */
-static uint64_t hash_profile_file_rules(Profile *profile)
+/* Build the dfa cache key of a profile: the serialized expanded file
+ * rules, followed by the global state that affects DFA compilation so
+ * that caches built under different kernel ABI versions, parser ABI
+ * versions, parser control options, or permstable32 versions are not
+ * accidentally reused.
+ */
+static void profile_dfa_cache_key(Profile *profile, std::string &key)
 {
-	uint64_t hash = 0xcbf29ce484222325ULL;
 	std::vector<block *> blocks;
 
 	collect_file_rule_blocks(profile->main_block, blocks);
@@ -751,95 +755,37 @@ static uint64_t hash_profile_file_rules(Profile *profile)
 		for (rule_t *rule : b->rules.rule_ents) {
 			if (rule->skip() || !rule->is_type(RULE_TYPE_FILE))
 				continue;
-			file_rule *entry = rule_cast<file_rule *>(rule);
-			if (entry->name) {
-				for (const char *p = entry->name; *p; p++)
-					FNV1A_ADD_TO_HASH(hash, (unsigned char)*p);
-			}
-			FNV1A_ADD_TO_HASH(hash, entry->perms);
-			FNV1A_ADD_TO_HASH(hash, entry->audit.audit);
-			FNV1A_ADD_TO_HASH(hash, entry->rule_mode);
-			FNV1A_ADD_TO_HASH(hash, entry->priority);
-			const char *target = entry->target_name();
-			if (target) {
-				bool subset = entry->target_subset();
-				for (const char *p = target; *p; p++)
-					FNV1A_ADD_TO_HASH(hash, (unsigned char)*p);
-				FNV1A_ADD_TO_HASH(hash, subset);
-			}
-			if (entry->nt_name) {
-				for (const char *p = entry->nt_name; *p; p++)
-					FNV1A_ADD_TO_HASH(hash, (unsigned char)*p);
-			}
+			rule_cast<file_rule *>(rule)->dfa_cache_key(key);
 		}
 	}
 
-	/* Add global state info that affects DFA compilation so that caches
-	 * built under different kernel ABI versions, parser ABI versions,
-	 * parser control options, or permstable32 versions are not accidentallyreused. */
-	FNV1A_ADD_TO_HASH(hash, kernel_abi_version);
-	FNV1A_ADD_TO_HASH(hash, parser_abi_version);
-	FNV1A_ADD_TO_HASH(hash, parseopts.control);
-	FNV1A_ADD_TO_HASH(hash, kernel_supports_permstable32);
+	dfa_key_add(key, kernel_abi_version);
+	dfa_key_add(key, parser_abi_version);
+	dfa_key_add(key, parseopts.control);
+	dfa_key_add(key, kernel_supports_permstable32);
+}
+
+/* FNV-1a 64-bit hash of the cache key, used as the cache filename
+ * (fast addressing). */
+static uint64_t hash_dfa_cache_key(const std::string &key)
+{
+	uint64_t hash = 0xcbf29ce484222325ULL;
+
+	for (unsigned char c : key)
+		FNV1A_ADD_TO_HASH(hash, c);
 
 	return hash;
 }
 
-/* Compute SHA-256 content hash of a profile's file rules for cache validation.
+/* SHA-256 content hash of the cache key for cache validation.
  * This provides cryptographic-strength collision resistance (2^128 for
  * collision, 2^256 for preimage) independent of the FNV-1a filename hash. */
-static void compute_content_hash(Profile *profile, uint8_t digest[32])
+static void compute_content_hash(const std::string &key, uint8_t digest[32])
 {
 	struct sha256_ctx ctx;
-	uint8_t sep = 0xff; /* field separator */
-	uint8_t null_marker = 0x00; /* marks a NULL field */
-	std::vector<block *> blocks;
 
 	sha256_init(&ctx);
-
-	collect_file_rule_blocks(profile->main_block, blocks);
-	for (block *b : blocks) {
-		for (rule_t *rule : b->rules.rule_ents) {
-			if (rule->skip() || !rule->is_type(RULE_TYPE_FILE))
-				continue;
-			file_rule *entry = rule_cast<file_rule *>(rule);
-			if (entry->name)
-				sha256_update(&ctx, entry->name, strlen(entry->name) + 1);
-			else
-				sha256_update(&ctx, &null_marker, 1);
-			sha256_update(&ctx, &sep, 1);
-
-			sha256_update(&ctx, &entry->perms, sizeof(entry->perms));
-			sha256_update(&ctx, &entry->audit.audit, sizeof(entry->audit.audit));
-			sha256_update(&ctx, &entry->rule_mode, sizeof(entry->rule_mode));
-			sha256_update(&ctx, &entry->priority, sizeof(entry->priority));
-			sha256_update(&ctx, &sep, 1);
-
-			const char *target = entry->target_name();
-			if (target) {
-				bool subset = entry->target_subset();
-				sha256_update(&ctx, target, strlen(target) + 1);
-				sha256_update(&ctx, &subset, sizeof(subset));
-			} else {
-				sha256_update(&ctx, &null_marker, 1);
-			}
-			sha256_update(&ctx, &sep, 1);
-
-			if (entry->nt_name)
-				sha256_update(&ctx, entry->nt_name, strlen(entry->nt_name) + 1);
-			else
-				sha256_update(&ctx, &null_marker, 1);
-			sha256_update(&ctx, &sep, 1);
-		}
-	}
-
-	/* Include global state that affects DFA compilation */
-	sha256_update(&ctx, &kernel_abi_version, sizeof(kernel_abi_version));
-	sha256_update(&ctx, &parser_abi_version, sizeof(parser_abi_version));
-	sha256_update(&ctx, &parseopts.control, sizeof(parseopts.control));
-	sha256_update(&ctx, &kernel_supports_permstable32,
-		      sizeof(kernel_supports_permstable32));
-
+	sha256_update(&ctx, key.data(), key.size());
 	sha256_final(&ctx, digest);
 }
 
@@ -1004,8 +950,11 @@ int process_profile_rules(Profile *prof)
 	uint8_t content_hash[32] = {0};
 
 	if (dfa_cacheloc) {
-		cache_key = hash_profile_file_rules(prof);
-		compute_content_hash(prof, content_hash);
+		std::string key;
+
+		profile_dfa_cache_key(prof, key);
+		cache_key = hash_dfa_cache_key(key);
+		compute_content_hash(key, content_hash);
 		file_dfa_cached = dfa_cache_lookup_disk(prof, cache_key, content_hash);
 		if (dfa_show_cache)
 			PERROR("DFA cache %s: %s\n",

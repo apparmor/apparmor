@@ -57,6 +57,13 @@ public:
 	char **target_ptr(void) override { return &onexec; }
 	const char *target_name(void) const override { return onexec; }
 
+	void dfa_cache_key(std::string &key) const override
+	{
+		file_rule::dfa_cache_key(key);
+		key.push_back('c');
+		dfa_key_add_str(key, onexec);
+	}
+
 	ostream &dump(ostream &os) override;
 	rule_result_t gen_policy_re(Profile &prof) override;
 };
