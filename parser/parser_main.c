@@ -1743,6 +1743,27 @@ static const char *cb_dirname(struct dir_cb_data *cb_data, int dirfd)
 	return cb_data->dirname;
 }
 
+/*
+ * is_whiteout - test if a dir entry is a whiteout
+ *
+ * A whiteout is a symlink to /dev/null. In an overlay it masks the
+ * entries with the same name in the lower locations, and is itself
+ * not processed.
+ */
+static bool is_whiteout(int dirfd, const char *name, struct stat *st)
+{
+	static const char whiteout[] = "/dev/null";
+	char buf[sizeof(whiteout)];
+	ssize_t len;
+
+	if (!S_ISLNK(st->st_mode))
+		return false;
+	/* a longer target fills buf, and so does not match */
+	len = readlinkat(dirfd, name, buf, sizeof(buf));
+	return len == sizeof(whiteout) - 1 &&
+		memcmp(buf, whiteout, len) == 0;
+}
+
 /* data - pointer to a dir_cb_data */
 static int process_cb(int dirfd, const char *name, struct stat *st,
 		      void *data)
@@ -1751,7 +1772,8 @@ static int process_cb(int dirfd, const char *name, struct stat *st,
 
 	/* Handle symlink here. See _aa_dirat_for_each in private.c */
 
-	if (!S_ISDIR(st->st_mode) && !is_blacklisted(name, NULL)) {
+	if (!S_ISDIR(st->st_mode) && !is_blacklisted(name, NULL) &&
+	    !is_whiteout(dirfd, name, st)) {
 		struct dir_cb_data *cb_data = (struct dir_cb_data *)data;
 		autofree char *path = NULL;
 		if (asprintf(&path, "%s/%s", cb_dirname(cb_data, dirfd),

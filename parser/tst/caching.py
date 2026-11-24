@@ -345,6 +345,31 @@ class AAParserOverlayTests(AAParserCachingCommon):
         overlay = os.path.join(self.upper, PROFILE) + ':' + self.lower
         self.assertEqual(self.names(overlay), ['/bin/only_lower', '/bin/upper'])
 
+    def test_overlay_whiteout(self):
+        """test a symlink to /dev/null masks lower entries and is ignored"""
+
+        os.symlink('/dev/null', os.path.join(self.upper, 'only.lower'))
+        self.assertEqual(self.names(self.upper + ':' + self.lower), ['/bin/upper'])
+
+    def test_overlay_whiteout_file(self):
+        """test a whiteout file location masks lower entries and is ignored"""
+
+        whiteout_dir = os.path.join(self.tmp_dir, 'whiteout')
+        os.mkdir(whiteout_dir)
+        whiteout = os.path.join(whiteout_dir, PROFILE)
+        os.symlink('/dev/null', whiteout)
+        self.assertEqual(self.names(whiteout + ':' + self.lower), ['/bin/only_lower'])
+
+    def test_overlay_whiteout_not_cached(self):
+        """test whiteouts and the entries they mask are not cached"""
+
+        os.symlink('/dev/null', os.path.join(self.upper, 'only.lower'))
+        cmd = list(self.cmd_prefix)
+        cmd.extend(('-q', '--write-cache', '-r', self.upper + ':' + self.lower))
+        self.run_cmd_check(cmd)
+        cached = sorted(f for f in os.listdir(self.cache_dir) if not f.startswith('.'))
+        self.assertEqual(cached, [PROFILE])
+
     def test_overlay_missing_location(self):
         """test locations that do not exist are skipped"""
 

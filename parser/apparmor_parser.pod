@@ -55,8 +55,10 @@ shell $PATH variable, eg. /etc/apparmor.d:/usr/share/apparmor.d. The
 entries of the locations are combined, and when more than one location
 contains an entry with the same name only the entry from the location
 listed first is used. A file location overlays the entry with the same
-name in the directories listed after it. Locations that do not exist are
-skipped. Since the profiles are cached by file name, an entry shares the
+name in the directories listed after it. An entry that is a symlink to
+/dev/null is a whiteout, it masks the entries with the same name in the
+locations listed after it, and is itself ignored. Locations that do not
+exist are skipped. Since the profiles are cached by file name, an entry shares the
 same cache file whichever location it is taken from. A comma, colon, or
 backslash that is part of a location name must be escaped with a
 backslash.
