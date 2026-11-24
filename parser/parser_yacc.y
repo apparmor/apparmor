@@ -1079,11 +1079,11 @@ frule:	id_or_var file_perms opt_named_transition TOK_END_OF_RULE
 		if ($3 && ($2 & AA_LINK_BITS) && ($2 & AA_EXEC_BITS)) {
 			// TODO: option to fail on abi check for next release
 			pwarn(WARN_DEPRECATED, _("ambiguous rule specifies both link target and exec transition target. Using as exec transition"));
-			$$ = do_file_rule($1, $2, NULL, $3);
+			$$ = do_file_rule($1, $2, NULL, $3, false);
 		} else if ($3 && ($2 & AA_LINK_BITS)) {
-			$$ = do_file_rule($1, $2, $3, NULL);
+			$$ = do_file_rule($1, $2, $3, NULL, false);
 		} else {
-			$$ = do_file_rule($1, $2, NULL, $3);
+			$$ = do_file_rule($1, $2, NULL, $3, false);
 		}
 	};
 
@@ -1097,11 +1097,9 @@ frule:	file_perms opt_subset_flag id_or_var opt_named_transition TOK_END_OF_RULE
 			yyerror(_("link perms are not allowed on a named profile transition.\n"));
 
 		if (($1 & AA_LINK_BITS)) {
-			$$ = do_file_rule($3, $1, $4, NULL);
-			$$->subset = $2;
-
+			$$ = do_file_rule($3, $1, $4, NULL, $2);
 		} else {
-			$$ = do_file_rule($3, $1, NULL, $4);
+			$$ = do_file_rule($3, $1, NULL, $4, false);
 		}
  	};
 
@@ -1114,7 +1112,7 @@ file_rule: TOK_FILE TOK_END_OF_RULE
 		perms |= perms << AA_OTHER_SHIFT;
 		if (!path)
 			yyerror(_("Memory allocation error."));
-		$$ = do_file_rule(path, perms, NULL, NULL);
+		$$ = do_file_rule(path, perms, NULL, NULL, false);
 	}
 	| opt_file file_rule_tail { $$ = $2; }
 
@@ -1147,7 +1145,7 @@ link_rule: TOK_LINK opt_subset_flag id_or_var TOK_ARROW id_or_var TOK_END_OF_RUL
 	{
 		file_rule *entry;
 		PDEBUG("Matched: link tok_id (%s) -> (%s)\n", $3, $5);
-		entry = new link_rule($3, $5, $2);
+		entry = new link_rule($3, AA_LINK_BITS, $5, $2);
 		PDEBUG("rule.entry: link (%s)\n", entry->name);
 		$$ = entry;
 	};

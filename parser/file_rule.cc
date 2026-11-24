@@ -45,10 +45,20 @@ static int strrcmp(const char *a, int ta, const char *b, int tb)
 	return 0;
 }
 
-file_rule::file_rule(char *name_p, perm32_t perms_p, char *link_name_p):
+/* compare two optional names in reverse, a NULL name sorts first */
+int cmp_opt_name(const char *a, const char *b)
+{
+	if (!a)
+		return b ? -1 : 0;
+	if (!b)
+		return 1;
+	return strrcmp(a, strlen(a), b, strlen(b));
+}
+
+file_rule::file_rule(char *name_p, perm32_t perms_p, no_link_t):
 	perms_rule_t(AA_CLASS_FILE),
-	name(name_p), link_name(link_name_p), nt_name(NULL),
-	alias_ignore(false), subset(false),
+	name(name_p), nt_name(NULL), link(NULL),
+	alias_ignore(false),
 	pattern_type(pattern_t::Invalid)
 {
 	perms = perms_p;
@@ -57,21 +67,45 @@ file_rule::file_rule(char *name_p, perm32_t perms_p, char *link_name_p):
 	PDEBUG(" Insertion of: (%s)\n", name);
 }
 
+file_rule::file_rule(char *name_p, perm32_t perms_p, char *link_name_p,
+		     bool subset_p):
+	file_rule(name_p, perms_p, no_link_t())
+{
+	if (perms & AA_LINK_BITS) {
+		char *n = strdup(name);
+		if (!n) {
+			PERROR(_("Memory allocation error."));
+			exit(1);
+		}
+		link = new link_rule(n, perms & AA_LINK_BITS, link_name_p,
+				     subset_p);
+	} else {
+		free(link_name_p);
+	}
+}
+
 file_rule::file_rule(const file_rule &r):
 	perms_rule_t(r),
 	name(r.name ? strdup(r.name) : NULL),
-	link_name(r.link_name ? strdup(r.link_name) : NULL),
 	nt_name(r.nt_name ? strdup(r.nt_name) : NULL),
-	alias_ignore(false), subset(r.subset),
+	link(r.link ? rule_cast<link_rule *>(r.link->clone()) : NULL),
+	alias_ignore(false),
 	/* XXX - need to create copies of the patterns, too */
 	pattern_type(r.pattern_type)
 {
-	if ((r.name && !name) || (r.link_name && !link_name) ||
-	    (r.nt_name && !nt_name)) {
+	if ((r.name && !name) || (r.nt_name && !nt_name)) {
 		PERROR(_("Memory allocation error."));
 		exit(1);
 	}
 	pat.regex = NULL;
+}
+
+file_rule::~file_rule()
+{
+	free(name);
+	free(nt_name);
+	free(pat.regex);
+	delete link;
 }
 
 bool file_rule::check_x_qualifier(const char *&error)
@@ -140,6 +174,10 @@ bool file_rule::add_prefix(const prefixes &p, const char *&error)
 	else if (p.owner == owner_t::NOT)
 		perms &= (AA_OTHER_PERMS | AA_SHARED_PERMS);
 
+	/* the link part as written gets the same prefixes */
+	if (link && !link->add_prefix(p, error))
+		return false;
+
 	/* change_profile rules carry exec bits without an exec qualifier,
 	 * so they must not be subject to the x qualifier check
 	 */
@@ -154,8 +192,9 @@ int file_rule::expand_variables(void)
 	int error = expand_entry_variables(&name);
 	if (error)
 		return error;
-	if (link_name) {
-		error = expand_entry_variables(&link_name);
+	char **t = target_ptr();
+	if (t && *t) {
+		error = expand_entry_variables(t);
 		if (error)
 			return error;
 	}
@@ -200,9 +239,9 @@ ostream &file_rule::dump(ostream &os)
 	else
 		os << " <NULL>";
 
-	if (AA_LINK_BITS & perms)
-		os << " link: subset=" << subset << " "
-		   << (link_name ? link_name : "/**");
+	if (link)
+		os << " link: subset=" << link->subset << " "
+		   << (link->link_name ? link->link_name : "/**");
 
 	os << "\n";
 
@@ -227,8 +266,8 @@ int file_rule::cmp(rule_t const &rhs) const
 	 * rules. Their perms are not compared, and a rule with
 	 * change_profile perms is only processed as a change_profile
 	 * rule, so the file perms of the other rule would be dropped.
-	 * This also keeps the onexec of a change_profile rule (in the
-	 * link_name union) from being compared with a link name.
+	 * This also keeps the onexec of a change_profile rule from being
+	 * compared with a link name.
 	 */
 	res = (int) is_change_profile() - (int) r.is_change_profile();
 	if (res)
@@ -238,22 +277,12 @@ int file_rule::cmp(rule_t const &rhs) const
 	 * only in permissions can be merged. The x modifiers of rules to
 	 * be merged are checked by sort_file_rules()
 	 */
-	res = 0;
-	int tllen = link_name ? strlen(link_name) : 0;
-	int rllen = r.link_name ? strlen(r.link_name) : 0;
-	if (link_name) {
-		if (r.link_name)
-			res = strrcmp(link_name, tllen, r.link_name, rllen);
-		else
-			return 1;
-	} else if (r.link_name) {
-		return -1;
-	}
+	res = cmp_opt_name(target_name(), r.target_name());
 	if (res)
 		return res;
 
-	if (link_name)
-		res = ((int) r.subset) - ((int) subset);
+	if (target_name())
+		res = ((int) r.target_subset()) - ((int) target_subset());
 	if (res)
 		return res;
 
@@ -318,8 +347,10 @@ void debug_file_rules(RuleList &rules)
 		else
 			printf("\tName:\tNULL\n");
 
-		if (AA_LINK_BITS & item->perms)
-			printf("\tlink: subset=%d\t(%s)\n", item->subset, item->link_name ? item->link_name : "/**");
+		if (item->is_link()) {
+			link_rule *l = rule_cast<link_rule *>(item);
+			printf("\tlink: subset=%d\t(%s)\n", l->subset, l->link_name ? l->link_name : "/**");
+		}
 	}
 }
 
@@ -398,25 +429,21 @@ void file_rule::post_parse_profile(Profile &prof)
 	}
 }
 
-/* split the link permissions out into a link rule */
+/* split the link part out into a link rule */
 void file_rule::expand_sub_rules(std::list<rule_t *> &sub)
 {
-	if (is_link() || is_change_profile() || !(perms & AA_LINK_BITS))
+	if (!link)
 		return;
 
-	link_rule *link = new link_rule(*this);
-	link->perms = perms & AA_LINK_BITS;
-	/* a link can not have a named transition */
-	free(link->nt_name);
-	link->nt_name = NULL;
-	sub.push_back(link);
+	link_rule *l = rule_cast<link_rule *>(link->clone());
+	l->perms = perms & AA_LINK_BITS;
+	sub.push_back(l);
 
 	if (perms & ~AA_LINK_BITS) {
 		file_rule *file = new file_rule(*this);
 		file->perms = perms & ~AA_LINK_BITS;
-		free(file->link_name);
-		file->link_name = NULL;
-		file->subset = false;
+		delete file->link;
+		file->link = NULL;
 		sub.push_back(file);
 	}
 }
@@ -433,11 +460,12 @@ void file_rule::warn_once(const char *name)
 	rule_t::warn_once(name, "file rule not enforced");
 }
 
-file_rule *do_file_rule(char *id, perm32_t perms, char *link_id, char *nt)
+file_rule *do_file_rule(char *id, perm32_t perms, char *link_id, char *nt,
+			 bool subset)
 {
 	file_rule *entry;
 	PDEBUG("Matched: tok_id (%s) tok_perms (0x%x)\n", id, perms);
-	entry = new file_rule(id, perms, link_id);
+	entry = new file_rule(id, perms, link_id, subset);
 	entry->nt_name = nt;
 	PDEBUG("rule.entry: (%s)\n", entry->name);
 	return entry;

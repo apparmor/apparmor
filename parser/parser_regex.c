@@ -760,10 +760,12 @@ static uint64_t hash_profile_file_rules(Profile *profile)
 			FNV1A_ADD_TO_HASH(hash, entry->audit.audit);
 			FNV1A_ADD_TO_HASH(hash, entry->rule_mode);
 			FNV1A_ADD_TO_HASH(hash, entry->priority);
-			if (entry->link_name) {
-				for (const char *p = entry->link_name; *p; p++)
+			const char *target = entry->target_name();
+			if (target) {
+				bool subset = entry->target_subset();
+				for (const char *p = target; *p; p++)
 					FNV1A_ADD_TO_HASH(hash, (unsigned char)*p);
-				FNV1A_ADD_TO_HASH(hash, entry->subset);
+				FNV1A_ADD_TO_HASH(hash, subset);
 			}
 			if (entry->nt_name) {
 				for (const char *p = entry->nt_name; *p; p++)
@@ -813,9 +815,11 @@ static void compute_content_hash(Profile *profile, uint8_t digest[32])
 			sha256_update(&ctx, &entry->priority, sizeof(entry->priority));
 			sha256_update(&ctx, &sep, 1);
 
-			if (entry->link_name) {
-				sha256_update(&ctx, entry->link_name, strlen(entry->link_name) + 1);
-				sha256_update(&ctx, &entry->subset, sizeof(entry->subset));
+			const char *target = entry->target_name();
+			if (target) {
+				bool subset = entry->target_subset();
+				sha256_update(&ctx, target, strlen(target) + 1);
+				sha256_update(&ctx, &subset, sizeof(subset));
 			} else {
 				sha256_update(&ctx, &null_marker, 1);
 			}

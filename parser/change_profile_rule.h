@@ -18,6 +18,9 @@
 #ifndef __AA_CHANGE_PROFILE_RULE_H
 #define __AA_CHANGE_PROFILE_RULE_H
 
+#include <stdlib.h>
+#include <string.h>
+
 #include "file_rule.h"
 
 /*
@@ -33,10 +36,26 @@
  */
 class change_profile_rule: public file_rule {
 public:
+	char *onexec;
+
 	change_profile_rule(char *name_p, perm32_t perms_p, char *onexec_p):
-		file_rule(name_p, perms_p | AA_CHANGE_PROFILE, onexec_p) { }
+		file_rule(name_p, perms_p | AA_CHANGE_PROFILE, no_link_t()),
+		onexec(onexec_p) { }
+	change_profile_rule(const change_profile_rule &r):
+		file_rule(r),
+		onexec(r.onexec ? strdup(r.onexec) : NULL)
+	{
+		if (r.onexec && !onexec) {
+			PERROR(_("Memory allocation error."));
+			exit(1);
+		}
+	}
+	virtual ~change_profile_rule() override { free(onexec); }
 
 	rule_t* clone() const override { return new change_profile_rule(*this); }
+
+	char **target_ptr(void) override { return &onexec; }
+	const char *target_name(void) const override { return onexec; }
 
 	ostream &dump(ostream &os) override;
 	rule_result_t gen_policy_re(Profile &prof) override;

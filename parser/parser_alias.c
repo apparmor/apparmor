@@ -138,17 +138,19 @@ static void process_entries(const void *nodep, VISIT value, int level aa_unused)
 			free(dup->name);
 			dup->name = n;
 		}
-		if (entry->link_name &&
-		    strncmp((*t)->from, entry->link_name, len) == 0) {
-			char *n = do_alias(*t, entry->link_name);
+		char **target = entry->target_ptr();
+		if (target && *target &&
+		    strncmp((*t)->from, *target, len) == 0) {
+			char *n = do_alias(*t, *target);
 			if (!n) {
 				delete dup;
 				return;
 			}
 			if (!dup)
 				dup = rule_cast<file_rule *>(entry->clone());
-			free(dup->link_name);
-			dup->link_name = n;
+			target = dup->target_ptr();
+			free(*target);
+			*target = n;
 		}
 		if (dup) {
 			dup->alias_ignore = true;

@@ -18,6 +18,9 @@
 #ifndef __AA_LINK_RULE_H
 #define __AA_LINK_RULE_H
 
+#include <stdlib.h>
+#include <string.h>
+
 #include "file_rule.h"
 
 /*
@@ -34,17 +37,31 @@
  */
 class link_rule: public file_rule {
 public:
-	link_rule(char *name_p, char *link_name_p, bool subset_p):
-		file_rule(name_p, AA_LINK_BITS, link_name_p)
+	char *link_name;
+	bool subset;
+
+	link_rule(char *name_p, perm32_t perms_p, char *link_name_p,
+		  bool subset_p):
+		file_rule(name_p, perms_p, no_link_t()),
+		link_name(link_name_p), subset(subset_p) { }
+	link_rule(const link_rule &r):
+		file_rule(r),
+		link_name(r.link_name ? strdup(r.link_name) : NULL),
+		subset(r.subset)
 	{
-		subset = subset_p;
+		if (r.link_name && !link_name) {
+			PERROR(_("Memory allocation error."));
+			exit(1);
+		}
 	}
-	/* a link rule implied by file rule @r */
-	link_rule(const file_rule &r): file_rule(r) { }
+	virtual ~link_rule() override { free(link_name); }
 
 	rule_t* clone() const override { return new link_rule(*this); }
 
 	bool is_link(void) const override { return true; }
+	char **target_ptr(void) override { return &link_name; }
+	const char *target_name(void) const override { return link_name; }
+	bool target_subset(void) const override { return subset; }
 
 	ostream &dump(ostream &os) override;
 	rule_result_t gen_policy_re(Profile &prof) override;
