@@ -73,6 +73,7 @@ public:
 	rule_result_t gen_policy_re(Profile &prof) override;
 	void post_parse_profile(Profile &prof) override;
 	void add_implied_rules(Profile &prof) override;
+	void expand_block_sub_rules(void);
 	rule_t* clone() const { return NULL; }
 
 	template <typename F>

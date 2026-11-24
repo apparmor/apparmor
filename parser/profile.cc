@@ -123,6 +123,9 @@ void Profile::add_implied_rules(void)
 		       name);
 		//return error;
 	}
+
+	/* after implied rules are added, as they can need expanding */
+	main_block->expand_block_sub_rules();
 }
 
 /* do we want to warn once/profile or just once per compile?? */

@@ -340,3 +340,12 @@ void block::add_implied_rules(Profile &prof)
 		return 0;
 	}, true, false);
 }
+
+void block::expand_block_sub_rules(void)
+{
+	/* Cannot fail ==> no result to check */
+	(void) for_each_recursive([&](block *b) {
+		b->rules.expand_sub_rules();
+		return 0;
+	}, true, false);
+}

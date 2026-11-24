@@ -206,6 +206,7 @@ static void abi_features(char *filename, bool search);
 	#include "network.h"
 	#include "all_rule.h"
 	#include "file_rule.h"
+	#include "link_rule.h"
 	#include "cond_expr.h"
 	#include "symtab.h"
 	#include "block.h"
@@ -1145,8 +1146,7 @@ link_rule: TOK_LINK opt_subset_flag id_or_var TOK_ARROW id_or_var TOK_END_OF_RUL
 	{
 		file_rule *entry;
 		PDEBUG("Matched: link tok_id (%s) -> (%s)\n", $3, $5);
-		entry = new file_rule($3, AA_LINK_BITS, $5);
-		entry->subset = $2;
+		entry = new link_rule($3, $5, $2);
 		PDEBUG("rule.entry: link (%s)\n", entry->name);
 		$$ = entry;
 	};

@@ -25,6 +25,7 @@
 #include "parser.h"
 #include "profile.h"
 #include "file_rule.h"
+#include "link_rule.h"
 #include "immunix.h"
 
 using namespace std;
@@ -216,6 +217,12 @@ int file_rule::cmp(rule_t const &rhs) const
 
 	file_rule const &r = rule_cast<file_rule const &>(rhs);
 
+	/* link rules share the file rule type, but must not be merged
+	 * with file rules
+	 */
+	if (is_link() != r.is_link())
+		return is_link() ? 1 : -1;
+
 	/* change_profile rules must not be merged with other file
 	 * rules. Their perms are not compared, and a rule with
 	 * change_profile perms is only processed as a change_profile
@@ -388,6 +395,29 @@ void file_rule::post_parse_profile(Profile &prof)
 			p |= SHIFT_PERMS(n << 10, AA_OTHER_SHIFT);
 		perms = ((perms & ~AA_ALL_EXEC_MODIFIERS) |
 			 (p & AA_ALL_EXEC_MODIFIERS));
+	}
+}
+
+/* split the link permissions out into a link rule */
+void file_rule::expand_sub_rules(std::list<rule_t *> &sub)
+{
+	if (is_link() || is_change_profile() || !(perms & AA_LINK_BITS))
+		return;
+
+	link_rule *link = new link_rule(*this);
+	link->perms = perms & AA_LINK_BITS;
+	/* a link can not have a named transition */
+	free(link->nt_name);
+	link->nt_name = NULL;
+	sub.push_back(link);
+
+	if (perms & ~AA_LINK_BITS) {
+		file_rule *file = new file_rule(*this);
+		file->perms = perms & ~AA_LINK_BITS;
+		free(file->link_name);
+		file->link_name = NULL;
+		file->subset = false;
+		sub.push_back(file);
 	}
 }
 

@@ -64,6 +64,9 @@ public:
 		return (perms & AA_CHANGE_PROFILE) != 0;
 	}
 
+	/* link rules share the file rule type, see link_rule */
+	virtual bool is_link(void) const { return false; }
+
 	bool valid_prefix(const prefixes &p, const char *&error) override
 	{
 		/* file rules support all prefixes: priority, audit,
@@ -84,6 +87,7 @@ public:
 	ostream &dump(ostream &os) override;
 	int expand_variables(void) override;
 	void post_parse_profile(Profile &prof) override;
+	void expand_sub_rules(std::list<rule_t *> &sub) override;
 	rule_result_t gen_policy_re(Profile &prof) override;
 
 	bool is_mergeable(void) override { return true; }

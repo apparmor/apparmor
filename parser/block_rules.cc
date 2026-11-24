@@ -317,7 +317,8 @@ int block_rules::merge_duplicated_rules(const char *profname)
 
 	if (parseopts.dump & DUMP_RULE_MERGE) {
 		for (rule_t *r : rule_ents) {
-			if (r->skip() && r->is_type(RULE_TYPE_FILE))
+			/* only count merged rules, not expanded ones */
+			if (r->removed_by && r->is_type(RULE_TYPE_FILE))
 				file++;
 		}
 		fprintf(stderr, "RULE MERGE: deleted %d file rules, %d rules\n", file, rule - file);
@@ -377,6 +378,26 @@ void block_rules::add_implied_rules(Profile *prof)
 		if (rule->skip())
 			continue;
 		rule->add_implied_rules(*prof);
+	}
+}
+
+void block_rules::expand_sub_rules(void)
+{
+	for (RuleList::iterator i = rule_ents.begin(); i != rule_ents.end(); i++) {
+		RuleList sub;
+
+		if ((*i)->skip())
+			continue;
+		(*i)->expand_sub_rules(sub);
+		if (sub.empty())
+			continue;
+		for (rule_t *r : sub) {
+			r->flags |= rule_flags_t::IMPLIED;
+			r->expanded_from = *i;
+		}
+		(*i)->flags |= (rule_flags_t::SUB | rule_flags_t::DELETED);
+		/* the sub rules are visited next, and do not expand further */
+		rule_ents.splice(std::next(i), sub);
 	}
 }
 

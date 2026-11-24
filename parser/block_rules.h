@@ -168,6 +168,7 @@ public:
 	process_result_t post_process(Profile *prof);
 	int post_parse_profile(Profile *prof);
 	void add_implied_rules(Profile *prof);
+	void expand_sub_rules(void);
 	bool add_proc_access(const char *rule);
 	bool add_prefix(const prefixes &p, const char *&error);
 	int add_entry_to_x_table(char *name);

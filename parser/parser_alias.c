@@ -134,7 +134,7 @@ static void process_entries(const void *nodep, VISIT value, int level aa_unused)
 			char *n = do_alias(*t, entry->name);
 			if (!n)
 				return;
-			dup = new file_rule(*entry);
+			dup = rule_cast<file_rule *>(entry->clone());
 			free(dup->name);
 			dup->name = n;
 		}
@@ -146,7 +146,7 @@ static void process_entries(const void *nodep, VISIT value, int level aa_unused)
 				return;
 			}
 			if (!dup)
-				dup = new file_rule(*entry);
+				dup = rule_cast<file_rule *>(entry->clone());
 			free(dup->link_name);
 			dup->link_name = n;
 		}

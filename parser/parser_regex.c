@@ -675,14 +675,9 @@ bool process_dfa_entry(aare_rules *dfarules, file_rule *entry)
 
 	entry->pattern_type = ptype;
 
-	/* the link bit on the first pair entry should not get masked
-	 * out by a deny rule, as both pieces of the link pair must
-	 * match.  audit info for the link is carried on the second
-	 * entry of the pair
-	 *
-	 * So if a deny rule only record it if there are permissions other
-	 * than link in the entry.
-	 * TODO: split link and change_profile entries earlier
+	/* link permissions have been split out into link rules, see
+	 * file_rule::expand_sub_rules() and link_rule::gen_policy_re()
+	 * TODO: split change_profile entries earlier
 	 */
 	if (entry->rule_mode == rule_mode_t::DENY) {
 		if ((entry->perms & ~AA_LINK_BITS) &&
@@ -701,31 +696,6 @@ bool process_dfa_entry(aare_rules *dfarules, file_rule *entry)
 			return false;
 	}
 
-	if (entry->perms & (AA_LINK_BITS)) {
-		/* add the pair rule */
-		std::string lbuf;
-		int perms = AA_LINK_BITS & entry->perms;
-		const char *vec[2];
-		int pos;
-		vec[0] = tbuf.c_str();
-		if (entry->link_name) {
-			filter_slashes(entry->link_name);
-			ptype = convert_aaregex_to_pcre(entry->link_name, 0, glob_default, lbuf, &pos);
-			if (ptype == pattern_t::Invalid)
-				return false;
-			if (entry->subset)
-				perms |= LINK_TO_LINK_SUBSET(perms);
-			vec[1] = lbuf.c_str();
-		} else {
-			perms |= LINK_TO_LINK_SUBSET(perms);
-			vec[1] = "/[^/].*";
-		}
-		if (!dfarules->add_rule_vec(entry->priority,
-				entry->rule_mode, perms,
-				entry->audit == audit_t::FORCE ? perms & AA_LINK_BITS : 0,
-				2, vec, parseopts, false))
-			return false;
-	}
 	if (is_change_profile_perms(entry->perms)) {
 		const char *vec[3];
 		std::string lbuf, xbuf;

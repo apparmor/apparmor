@@ -1040,6 +1040,24 @@ verify_binary_equality "'$p1'x'$p2' link rules slash filtering" \
                         @{BAR}=/mnt/
                            /t { $p2 link @{FOO}/foo -> @{BAR}/bar, }"
 
+# a file rule with link permissions is a file rule plus a link rule
+verify_binary_equality "'$p1'x'$p2' file rule with link perms" \
+                       "/t { $p1 /f rwl -> /t, }" \
+                       "/t { $p2 /f rw, $p2 link /f -> /t, }" \
+                       "/t { $p2 link /f -> /t, $p2 /f rw, }"
+
+verify_binary_equality "'$p1'x'$p2' perms first file rule with link perms" \
+                       "/t { $p1 rwl /f -> /t, }" \
+                       "/t { $p2 /f rw, $p2 link /f -> /t, }"
+
+verify_binary_equality "'$p1'x'$p2' deny file rule with link perms" \
+                       "/t { $p1 deny /f rwl -> /t, }" \
+                       "/t { $p2 deny /f rw, $p2 deny link /f -> /t, }"
+
+verify_binary_equality "'$p1'x'$p2' audit owner file rule with link perms" \
+                       "/t { $p1 audit owner /f rwl -> /t, }" \
+                       "/t { $p2 audit owner /f rw, $p2 audit owner link /f -> /t, }"
+
 # Verify equality with mount detached source
 
 verify_binary_equality "'$p1'x'$p2' mount detached vs empty source" \

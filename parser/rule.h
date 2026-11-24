@@ -91,14 +91,22 @@ public:
 	rule_flags_t flags;
 
 	rule_t *removed_by;
+	// the rule this rule was expanded from (rule_flags_t::IMPLIED),
+	// see expand_sub_rules()
+	rule_t *expanded_from;
 
-	rule_t(int t): rule_type(t), flags(rule_flags_t::NONE), removed_by(NULL) { }
+	rule_t(int t): rule_type(t), flags(rule_flags_t::NONE), removed_by(NULL),
+		       expanded_from(NULL) { }
 	rule_t(const rule_t &r) : rule_type(r.rule_type), flags(r.flags),
-				  removed_by(r.removed_by), warned_name(r.warned_name)
+				  removed_by(r.removed_by),
+				  expanded_from(r.expanded_from),
+				  warned_name(r.warned_name)
 	{
 	}
 	rule_t(rule_t &&r) noexcept : rule_type(r.rule_type), flags(r.flags),
-				      removed_by(r.removed_by), warned_name(r.warned_name)
+				      removed_by(r.removed_by),
+				      expanded_from(r.expanded_from),
+				      warned_name(r.warned_name)
 	{
 		r.warned_name = NULL;
 	}
@@ -125,6 +133,14 @@ public:
 	// called before final expansion of variables. So implied rules
 	// can reference variables
 	virtual void add_implied_rules(Profile &prof __attribute__ ((unused))) { };
+
+	// called after implied rules have been added. A rule that is
+	// made up of rules of other types (eg. a file rule with link
+	// permissions) returns the rules it is made up of in @sub. The
+	// rule is then kept, so that it can be dumped as written, but
+	// marked SUB and DELETED, and the sub rules are inserted after
+	// it marked IMPLIED with expanded_from pointing to it.
+	virtual void expand_sub_rules(std::list<rule_t *> &sub __attribute__ ((unused))) { };
 
 	// currently only called post parse
 	// needs to change to being iteratively called during parse
