@@ -638,25 +638,6 @@ build:
 	return true;
 }
 
-static int warn_change_profile = 1;
-
-static bool is_change_profile_perms(perm32_t perms)
-{
-	/**
-	 * A change_profile entry will have the AA_CHANGE_PROFILE bit set.
-	 * It could also have the (AA_EXEC_BITS | ALL_AA_EXEC_UNSAFE) bits
-	 * set by the frontend parser. That means that it is incorrect to
-	 * identify change_profile modes using a test like this:
-	 *
-	 *   (perms & ~AA_CHANGE_PROFILE)
-	 *
-	 * The above test would incorrectly return true on a
-	 * change_profile mode that has the
-	 * (AA_EXEC_BITS | ALL_AA_EXEC_UNSAFE) bits set.
-	 */
-	return perms & AA_CHANGE_PROFILE;
-}
-
 bool process_dfa_entry(aare_rules *dfarules, file_rule *entry)
 {
 	std::string tbuf;
@@ -667,102 +648,28 @@ bool process_dfa_entry(aare_rules *dfarules, file_rule *entry)
 		return false;
 
 
-	if (!is_change_profile_perms(entry->perms))
-		filter_slashes(entry->name);
+	filter_slashes(entry->name);
 	ptype = convert_aaregex_to_pcre(entry->name, 0, glob_default, tbuf, &pos);
 	if (ptype == pattern_t::Invalid)
 		return false;
 
 	entry->pattern_type = ptype;
 
-	/* link permissions have been split out into link rules, see
-	 * file_rule::expand_sub_rules() and link_rule::gen_policy_re()
-	 * TODO: split change_profile entries earlier
+	/* link and change_profile permissions have been split out into
+	 * their own rules, see link_rule and change_profile_rule
 	 */
 	if (entry->rule_mode == rule_mode_t::DENY) {
-		if ((entry->perms & ~AA_LINK_BITS) &&
-		    !is_change_profile_perms(entry->perms) &&
+		if (entry->perms &&
 		    !dfarules->add_rule(tbuf.c_str(), entry->priority,
-					entry->rule_mode,
-					entry->perms & ~(AA_LINK_BITS | AA_CHANGE_PROFILE),
-					entry->audit == audit_t::FORCE ? entry->perms & ~(AA_LINK_BITS | AA_CHANGE_PROFILE) : 0,
+					entry->rule_mode, entry->perms,
+					entry->audit == audit_t::FORCE ? entry->perms : 0,
 					parseopts))
 			return false;
-	} else if (!is_change_profile_perms(entry->perms)) {
+	} else {
 		if (!dfarules->add_rule(tbuf.c_str(), entry->priority,
 				entry->rule_mode, entry->perms,
 				entry->audit == audit_t::FORCE ? entry->perms : 0,
 				parseopts))
-			return false;
-	}
-
-	if (is_change_profile_perms(entry->perms)) {
-		const char *vec[3];
-		std::string lbuf, xbuf;
-		autofree char *ns = NULL;
-		autofree char *name = NULL;
-		int index = 1;
-		uint32_t onexec_perms = AA_ONEXEC;
-
-		if ((parseopts.warn & WARN_RULE_DOWNGRADED) && entry->audit == audit_t::FORCE && warn_change_profile) {
-			/* don't have profile name here, so until this code
-			 * gets refactored just throw out a generic warning
-			 */
-			fprintf(stderr, "Warning kernel does not support audit modifier for change_profile rule.\n");
-			warn_change_profile = 0;
-		}
-
-		if (entry->onexec) {
-			ptype = convert_aaregex_to_pcre(entry->onexec, 0, glob_default, xbuf, &pos);
-			if (ptype == pattern_t::Invalid)
-				return false;
-			vec[0] = xbuf.c_str();
-		} else
-			/* allow change_profile for all execs */
-			vec[0] = "/[^/\\x00][^\\x00]*";
-
-		if (!features_supports_stacking) {
-			bool stack;
-
-			if (!parse_label(&stack, &ns, &name,
-					 tbuf.c_str(), false)) {
-				return false;
-			}
-
-			if (stack) {
-				fprintf(stderr,
-					_("The current kernel does not support stacking of named transitions: %s\n"),
-					tbuf.c_str());
-				return false;
-			}
-
-			if (ns)
-				vec[index++] = ns;
-			vec[index++] = name;
-		} else {
-			vec[index++] = tbuf.c_str();
-		}
-
-		/* regular change_profile rule */
-		if (!dfarules->add_rule_vec(entry->priority, entry->rule_mode,
-					    AA_CHANGE_PROFILE | onexec_perms,
-					    0, index - 1, &vec[1], parseopts, false))
-			return false;
-
-		/* onexec rules - both rules are needed for onexec */
-		if (!dfarules->add_rule_vec(entry->priority, entry->rule_mode,
-					    onexec_perms,
-					    0, 1, vec, parseopts, false))
-			return false;
-
-		/**
-		 * pick up any exec bits, from the frontend parser, related to
-		 * unsafe exec transitions
-		 */
-		onexec_perms |= (entry->perms & (AA_EXEC_BITS | ALL_AA_EXEC_UNSAFE));
-		if (!dfarules->add_rule_vec(entry->priority, entry->rule_mode,
-					    onexec_perms, 0, index, vec,
-					    parseopts, false))
 			return false;
 	}
 	return true;

@@ -207,6 +207,7 @@ static void abi_features(char *filename, bool search);
 	#include "all_rule.h"
 	#include "file_rule.h"
 	#include "link_rule.h"
+	#include "change_profile_rule.h"
 	#include "cond_expr.h"
 	#include "symtab.h"
 	#include "block.h"
@@ -1683,7 +1684,7 @@ change_profile: TOK_CHANGE_PROFILE opt_exec_mode opt_id opt_named_transition TOK
 				yyerror(_("Memory allocation error."));
 		}
 
-		entry = new file_rule(target, perms, exec);
+		entry = new change_profile_rule(target, perms, exec);
 
 		PDEBUG("change_profile.entry: (%s)\n", entry->name);
 		$$ = entry;
