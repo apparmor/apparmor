@@ -234,6 +234,8 @@ exception_not_raised = (
     'vars/vars_simple_assignment_3.sd',
     'vars/vars_simple_assignment_8.sd',
     'vars/vars_simple_assignment_9.sd',
+    'xtrans/bad_transition_without_exec_1.sd',
+    'xtrans/bad_transition_without_exec_2.sd',
     'xtrans/simple_bad_conflicting_x_10.sd',
     'xtrans/simple_bad_conflicting_x_11.sd',
     'xtrans/simple_bad_conflicting_x_12.sd',
