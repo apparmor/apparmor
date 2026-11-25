@@ -1058,6 +1058,34 @@ verify_binary_equality "'$p1'x'$p2' audit owner file rule with link perms" \
                        "/t { $p1 audit owner /f rwl -> /t, }" \
                        "/t { $p2 audit owner /f rw, $p2 audit owner link /f -> /t, }"
 
+# a file rule with exec permissions is a file rule plus an exec rule
+verify_binary_equality "'$p1'x'$p2' file rule with exec perms" \
+                       "/t { $p1 /f rix, }" \
+                       "/t { $p2 /f r, $p2 /f ix, }" \
+                       "/t { $p2 /f ix, $p2 /f r, }"
+
+verify_binary_equality "'$p1'x'$p2' file rule with exec perms and transition" \
+                       "/t { $p1 /f rPx -> /bar, }" \
+                       "/t { $p2 /f r, $p2 /f Px -> /bar, }" \
+                       "/t { $p2 rPx /f -> /bar, }"
+
+verify_binary_equality "'$p1'x'$p2' unsafe file rule with exec perms" \
+                       "/t { $p1 unsafe /f rPx -> /bar, }" \
+                       "/t { $p2 /f r, $p2 /f px -> /bar, }"
+
+verify_binary_equality "'$p1'x'$p2' deny file rule with exec perms" \
+                       "/t { $p1 deny /f rx, }" \
+                       "/t { $p2 deny /f r, $p2 deny /f x, }"
+
+verify_binary_equality "'$p1'x'$p2' audit owner file rule with exec perms" \
+                       "/t { $p1 audit owner /f rix, }" \
+                       "/t { $p2 audit owner /f r, $p2 audit owner /f ix, }"
+
+verify_binary_equality "'$p1'x'$p2' file rule with link and exec perms" \
+                       "/t { $p1 /f rlix, }" \
+                       "/t { $p2 /f rl, $p2 /f ix, }" \
+                       "/t { $p2 /f r, $p2 /f l, $p2 /f ix, }"
+
 # Verify equality with mount detached source
 
 verify_binary_equality "'$p1'x'$p2' mount detached vs empty source" \

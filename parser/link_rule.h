@@ -30,7 +30,7 @@
  *
  * Link rules are mediated by the file class, so they share the file rule
  * type and are sorted, merged, aliased and debug dumped along with file
- * rules, but they are never merged with a file rule (see is_link()).
+ * rules, but they are never merged with a file rule (see kind()).
  *
  * A link rule is either written as a link rule, or is implied by a file
  * rule with link permissions, see file_rule::expand_sub_rules()
@@ -42,10 +42,10 @@ public:
 
 	link_rule(char *name_p, perm32_t perms_p, char *link_name_p,
 		  bool subset_p):
-		file_rule(name_p, perms_p, no_link_t()),
+		file_rule(name_p, perms_p, no_parts_t()),
 		link_name(link_name_p), subset(subset_p) { }
 	link_rule(const link_rule &r):
-		file_rule(r),
+		file_rule(r, no_parts_t()),
 		link_name(r.link_name ? strdup(r.link_name) : NULL),
 		subset(r.subset)
 	{
@@ -58,7 +58,7 @@ public:
 
 	rule_t* clone() const override { return new link_rule(*this); }
 
-	bool is_link(void) const override { return true; }
+	file_kind_t kind(void) const override { return file_kind_t::LINK; }
 	char **target_ptr(void) override { return &link_name; }
 	const char *target_name(void) const override { return link_name; }
 	bool target_subset(void) const override { return subset; }

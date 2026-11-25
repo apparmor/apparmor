@@ -27,6 +27,7 @@
 #include "userns.h"
 #include "mount.h"
 #include "file_rule.h"
+#include "exec_rule.h"
 
 #include <string.h>
 
@@ -107,7 +108,7 @@ void all_rule::add_implied_rules(Profile &prof)
 	// lower priority ix
 	{
 		const char *error;
-		file_rule *entry;
+		exec_rule *entry;
 		char *path = strdup("/{**,}");
 		if (!path)
 			yyerror(_("Memory allocation error."));
@@ -126,7 +127,7 @@ void all_rule::add_implied_rules(Profile &prof)
 			perms |= AA_EXEC_INHERIT;
 		/* duplicate to other permission set */
 		perms |= perms << AA_OTHER_SHIFT;
-		entry = new file_rule(path, perms, NULL);
+		entry = new exec_rule(path, perms, NULL);
 		if (!entry->add_prefix(ix_prefix, error)) {
 			yyerror(_("%s"), error);
 		}

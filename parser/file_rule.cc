@@ -26,6 +26,7 @@
 #include "profile.h"
 #include "file_rule.h"
 #include "link_rule.h"
+#include "exec_rule.h"
 #include "immunix.h"
 
 using namespace std;
@@ -55,9 +56,9 @@ int cmp_opt_name(const char *a, const char *b)
 	return strrcmp(a, strlen(a), b, strlen(b));
 }
 
-file_rule::file_rule(char *name_p, perm32_t perms_p, no_link_t):
+file_rule::file_rule(char *name_p, perm32_t perms_p, no_parts_t):
 	perms_rule_t(AA_CLASS_FILE),
-	name(name_p), nt_name(NULL), link(NULL),
+	name(name_p), link(NULL), exec(NULL),
 	alias_ignore(false),
 	pattern_type(pattern_t::Invalid)
 {
@@ -67,45 +68,63 @@ file_rule::file_rule(char *name_p, perm32_t perms_p, no_link_t):
 	PDEBUG(" Insertion of: (%s)\n", name);
 }
 
-file_rule::file_rule(char *name_p, perm32_t perms_p, char *link_name_p,
-		     bool subset_p):
-	file_rule(name_p, perms_p, no_link_t())
+static char *dup_name(const char *name)
 {
-	if (perms & AA_LINK_BITS) {
-		char *n = strdup(name);
-		if (!n) {
-			PERROR(_("Memory allocation error."));
-			exit(1);
-		}
-		link = new link_rule(n, perms & AA_LINK_BITS, link_name_p,
-				     subset_p);
-	} else {
-		free(link_name_p);
+	char *n = strdup(name);
+	if (!n) {
+		PERROR(_("Memory allocation error."));
+		exit(1);
 	}
+	return n;
 }
 
-file_rule::file_rule(const file_rule &r):
+file_rule::file_rule(char *name_p, perm32_t perms_p, char *link_name_p,
+		     bool subset_p, char *nt_name_p):
+	file_rule(name_p, perms_p, no_parts_t())
+{
+	if (perms & AA_LINK_BITS)
+		link = new link_rule(dup_name(name), perms & AA_LINK_BITS,
+				     link_name_p, subset_p);
+	else
+		free(link_name_p);
+
+	if (perms & AA_EXEC_BITS)
+		exec = new exec_rule(dup_name(name), perms & AA_ALL_EXEC_PERMS,
+				     nt_name_p);
+	else
+		free(nt_name_p);
+}
+
+file_rule::file_rule(const file_rule &r, no_parts_t):
 	perms_rule_t(r),
 	name(r.name ? strdup(r.name) : NULL),
-	nt_name(r.nt_name ? strdup(r.nt_name) : NULL),
-	link(r.link ? rule_cast<link_rule *>(r.link->clone()) : NULL),
+	link(NULL), exec(NULL),
 	alias_ignore(false),
 	/* XXX - need to create copies of the patterns, too */
 	pattern_type(r.pattern_type)
 {
-	if ((r.name && !name) || (r.nt_name && !nt_name)) {
+	if (r.name && !name) {
 		PERROR(_("Memory allocation error."));
 		exit(1);
 	}
 	pat.regex = NULL;
 }
 
+file_rule::file_rule(const file_rule &r):
+	file_rule(r, no_parts_t())
+{
+	if (r.link)
+		link = rule_cast<link_rule *>(r.link->clone());
+	if (r.exec)
+		exec = rule_cast<exec_rule *>(r.exec->clone());
+}
+
 file_rule::~file_rule()
 {
 	free(name);
-	free(nt_name);
 	free(pat.regex);
 	delete link;
+	delete exec;
 }
 
 bool file_rule::check_x_qualifier(const char *&error)
@@ -124,7 +143,7 @@ bool file_rule::check_x_qualifier(const char *&error)
 	return true;
 }
 
-bool file_rule::add_prefix(const prefixes &p, const char *&error)
+bool file_rule::apply_prefix(const prefixes &p, const char *&error)
 {
 	if (!valid_prefix(p, error))
 		return false;
@@ -174,8 +193,18 @@ bool file_rule::add_prefix(const prefixes &p, const char *&error)
 	else if (p.owner == owner_t::NOT)
 		perms &= (AA_OTHER_PERMS | AA_SHARED_PERMS);
 
-	/* the link part as written gets the same prefixes */
-	if (link && !link->add_prefix(p, error))
+	return true;
+}
+
+bool file_rule::add_prefix(const prefixes &p, const char *&error)
+{
+	if (!apply_prefix(p, error))
+		return false;
+
+	/* the link and exec parts as written get the same prefixes */
+	if (link && !link->apply_prefix(p, error))
+		return false;
+	if (exec && !exec->apply_prefix(p, error))
 		return false;
 
 	/* change_profile rules carry exec bits without an exec qualifier,
@@ -220,7 +249,7 @@ static void dump_base_perm_mask(ostream &os, int mask)
 		os << cod_char_value(cod_t::EXEC);
 }
 
-ostream &file_rule::dump(ostream &os)
+void file_rule::dump_file(ostream &os)
 {
 	prefix_rule_t::dump(os);
 
@@ -238,7 +267,14 @@ ostream &file_rule::dump(ostream &os)
 		os << " " << name;
 	else
 		os << " <NULL>";
+}
 
+ostream &file_rule::dump(ostream &os)
+{
+	dump_file(os);
+
+	if (exec && exec->nt_name)
+		os << " -> " << exec->nt_name;
 	if (link)
 		os << " link: subset=" << link->subset << " "
 		   << (link->link_name ? link->link_name : "/**");
@@ -267,7 +303,6 @@ void file_rule::dfa_cache_key(std::string &key) const
 	dfa_key_add(key, audit.audit);
 	dfa_key_add(key, rule_mode);
 	dfa_key_add(key, priority);
-	dfa_key_add_str(key, nt_name);
 }
 
 int file_rule::cmp(rule_t const &rhs) const
@@ -278,22 +313,14 @@ int file_rule::cmp(rule_t const &rhs) const
 
 	file_rule const &r = rule_cast<file_rule const &>(rhs);
 
-	/* link rules share the file rule type, but must not be merged
-	 * with file rules
+	/* rule types sharing the file rule type must not be merged with
+	 * each other. Perms are not compared, and each type generates
+	 * its own perms, so the perms of the other rule would be
+	 * dropped. This also keeps the targets (onexec, link name) of
+	 * different rule types from being compared.
 	 */
-	if (is_link() != r.is_link())
-		return is_link() ? 1 : -1;
-
-	/* change_profile rules must not be merged with other file
-	 * rules. Their perms are not compared, and a rule with
-	 * change_profile perms is only processed as a change_profile
-	 * rule, so the file perms of the other rule would be dropped.
-	 * This also keeps the onexec of a change_profile rule from being
-	 * compared with a link name.
-	 */
-	res = (int) is_change_profile() - (int) r.is_change_profile();
-	if (res)
-		return res;
+	if (kind() != r.kind())
+		return kind() < r.kind() ? -1 : 1;
 
 	/* perms are intentionally not compared so that rules differing
 	 * only in permissions can be merged. The x modifiers of rules to
@@ -376,96 +403,41 @@ void debug_file_rules(RuleList &rules)
 	}
 }
 
-static int add_named_transition(Profile *prof, file_rule *entry)
-{
-	char *name = NULL;
-
-	/* check to see if it is a local transition */
-	if (!label_contains_ns(entry->nt_name)) {
-		char *sub = strstr(entry->nt_name, "//");
-		/* does the subprofile name match the rule */
-
-		if (sub && strlen(prof->name) == (size_t) (sub - entry->nt_name) &&
-		    strncmp(prof->name, entry->nt_name, sub - entry->nt_name) == 0 &&
-		    strcmp(sub + 2, entry->name) == 0) {
-			free(entry->nt_name);
-			entry->nt_name = NULL;
-			return AA_EXEC_LOCAL >> 10;
-		} else if (((entry->perms & AA_USER_EXEC_MODIFIERS) ==
-			    SHIFT_PERMS(AA_EXEC_LOCAL, AA_USER_SHIFT)) ||
-			   ((entry->perms & AA_OTHER_EXEC_MODIFIERS) ==
-			    SHIFT_PERMS(AA_EXEC_LOCAL, AA_OTHER_SHIFT))) {
-			if (strcmp(entry->nt_name, entry->name) == 0) {
-				free(entry->nt_name);
-				entry->nt_name = NULL;
-				return AA_EXEC_LOCAL >> 10;
-			}
-			/* specified as cix so profile name is implicit */
-			name = (char *) malloc(strlen(prof->name) + strlen(entry->nt_name)
-					       + 3);
-			if (!name) {
-				PERROR("Memory allocation error\n");
-				exit(1);
-			}
-			sprintf(name, "%s//%s", prof->name, entry->nt_name);
-			free(entry->nt_name);
-			entry->nt_name = NULL;
-		} else {
-			/**
-			 * pass control of the memory pointed to by nt_name
-			 * from entry to add_entry_to_x_table()
-			 */
-			name = entry->nt_name;
-			entry->nt_name = NULL;
-		}
-	} else {
-		/**
-		 * pass control of the memory pointed to by nt_name
-		 * from entry to add_entry_to_x_table()
-		 */
-		name = entry->nt_name;
-		entry->nt_name = NULL;
-	}
-
-	return prof->main_block->rules.add_entry_to_x_table(name);
-}
-
-/* resolve the named transition */
+/* resolve the named transition of the exec part */
 void file_rule::post_parse_profile(Profile &prof)
 {
-	if (nt_name) {
-		perm32_t p = 0;
-		int n = add_named_transition(&prof, this);
-		if (!n) {
-			PERROR("Profile %s has too many specified profile transitions.\n", prof.name);
-			exit(1);
-		}
-		/* n is bounded by AA_EXEC_COUNT (currently 16)
-		 * and that the shifts will therefore never overflow */
-		if (perms & AA_USER_EXEC)
-			p |= SHIFT_PERMS(n << 10, AA_USER_SHIFT);
-		if (perms & AA_OTHER_EXEC)
-			p |= SHIFT_PERMS(n << 10, AA_OTHER_SHIFT);
-		perms = ((perms & ~AA_ALL_EXEC_MODIFIERS) |
-			 (p & AA_ALL_EXEC_MODIFIERS));
-	}
+	if (exec)
+		resolve_named_transition(prof, name, perms, exec->nt_name);
 }
 
-/* split the link part out into a link rule */
+/* split the link and exec parts out into link and exec rules, and the
+ * remaining permissions into a file rule
+ */
 void file_rule::expand_sub_rules(std::list<rule_t *> &sub)
 {
-	if (!link)
+	perm32_t rest = perms;
+
+	if (link) {
+		link_rule *l = rule_cast<link_rule *>(link->clone());
+		l->perms = perms & AA_LINK_BITS;
+		sub.push_back(l);
+		rest &= ~AA_LINK_BITS;
+	}
+
+	/* prefixes can mask out the exec perms of the exec part */
+	if (exec && (perms & AA_EXEC_BITS)) {
+		exec_rule *e = rule_cast<exec_rule *>(exec->clone());
+		e->perms = perms & AA_ALL_EXEC_PERMS;
+		sub.push_back(e);
+		rest &= ~AA_ALL_EXEC_PERMS;
+	}
+
+	if (sub.empty())
 		return;
 
-	link_rule *l = rule_cast<link_rule *>(link->clone());
-	l->perms = perms & AA_LINK_BITS;
-	sub.push_back(l);
-
-	if (perms & ~AA_LINK_BITS) {
-		file_rule *file = new file_rule(*this);
-		file->perms = perms & ~AA_LINK_BITS;
-		delete file->link;
-		file->link = NULL;
+	if (rest) {
+		file_rule *file = new file_rule(*this, no_parts_t());
+		file->perms = rest;
 		sub.push_back(file);
 	}
 }
@@ -492,8 +464,7 @@ file_rule *do_file_rule(char *id, perm32_t perms, char *link_id, char *nt,
 	 */
 	if (nt && !(perms & AA_EXEC_BITS))
 		yyerror(_("transition target specified without exec permissions"));
-	entry = new file_rule(id, perms, link_id, subset);
-	entry->nt_name = nt;
+	entry = new file_rule(id, perms, link_id, subset, nt);
 	PDEBUG("rule.entry: (%s)\n", entry->name);
 	return entry;
 }

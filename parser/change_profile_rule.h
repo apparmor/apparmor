@@ -32,17 +32,17 @@
  * change_profile is mediated by the file class, so change_profile rules
  * share the file rule type and are sorted, merged, aliased and debug
  * dumped along with file rules, but they are never merged with a file
- * rule (see file_rule::cmp()).
+ * rule (see kind()).
  */
 class change_profile_rule: public file_rule {
 public:
 	char *onexec;
 
 	change_profile_rule(char *name_p, perm32_t perms_p, char *onexec_p):
-		file_rule(name_p, perms_p | AA_CHANGE_PROFILE, no_link_t()),
+		file_rule(name_p, perms_p | AA_CHANGE_PROFILE, no_parts_t()),
 		onexec(onexec_p) { }
 	change_profile_rule(const change_profile_rule &r):
-		file_rule(r),
+		file_rule(r, no_parts_t()),
 		onexec(r.onexec ? strdup(r.onexec) : NULL)
 	{
 		if (r.onexec && !onexec) {
@@ -53,6 +53,11 @@ public:
 	virtual ~change_profile_rule() override { free(onexec); }
 
 	rule_t* clone() const override { return new change_profile_rule(*this); }
+
+	file_kind_t kind(void) const override
+	{
+		return file_kind_t::CHANGE_PROFILE;
+	}
 
 	char **target_ptr(void) override { return &onexec; }
 	const char *target_name(void) const override { return onexec; }
