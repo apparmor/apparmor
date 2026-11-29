@@ -52,7 +52,7 @@ static void sha256_transform(uint32_t state[8], const uint8_t block[64])
 		       ((uint32_t)block[i*4+2] << 8) | (uint32_t)block[i*4+3];
 	for (i = 16; i < 64; i++) {
 		uint32_t s0 = sha256_rotr(w[i-15], 7) ^ sha256_rotr(w[i-15], 18) ^ (w[i-15] >> 3);
-		uint32_t s1 = sha256_rotr(w[i-2], 17) ^ sha256_rotr(w[i-2], 19) ^ (w[i-2] >> 2);
+		uint32_t s1 = sha256_rotr(w[i-2], 17) ^ sha256_rotr(w[i-2], 19) ^ (w[i-2] >> 10);
 		w[i] = w[i-16] + s0 + w[i-7] + s1;
 	}
 
