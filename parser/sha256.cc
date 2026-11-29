@@ -128,3 +128,120 @@ void sha256_final(struct sha256_ctx *ctx, uint8_t digest[32])
 		digest[i*4+3] = (uint8_t)(ctx->state[i]);
 	}
 }
+
+#ifdef UNIT_TEST
+
+#include <stdio.h>
+
+#include "parser.h"
+#include "unit_test.h"
+
+static void sha256_hex(const uint8_t digest[SHA256_DIGEST_SIZE],
+		       char hex[SHA256_DIGEST_SIZE * 2 + 1])
+{
+	for (int i = 0; i < SHA256_DIGEST_SIZE; i++)
+		sprintf(hex + i * 2, "%02x", digest[i]);
+}
+
+/* hash len bytes of data, chunk bytes at a time */
+static void sha256_chunked(const uint8_t *data, size_t len, size_t chunk,
+			   uint8_t digest[SHA256_DIGEST_SIZE])
+{
+	struct sha256_ctx ctx;
+	size_t n;
+
+	sha256_init(&ctx);
+	for (size_t i = 0; i < len; i += n) {
+		n = len - i < chunk ? len - i : chunk;
+		sha256_update(&ctx, data + i, n);
+	}
+	sha256_final(&ctx, digest);
+}
+
+static int test_known_answers(void)
+{
+	int rc = 0;
+	static const struct {
+		const char *msg;
+		size_t repeat;
+		const char *expected;
+	} tests[] = {
+		/* FIPS 180-2 appendix B */
+		{ "", 1,
+		  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" },
+		{ "abc", 1,
+		  "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" },
+		{ "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq", 1,
+		  "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1" },
+		{ "abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmn"
+		  "hijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu", 1,
+		  "cf5b16a778af8380036ce59e7b0492370b249b11e8f07a51afac45037afee9d1" },
+		{ "a", 1000000,
+		  "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0" },
+		/* the padding fits in, and spills out of, the last block */
+		{ "a", 55,
+		  "9f4390f8d30c2dd92ec9f095b65e2b9ae9b0a925a5258e241c9f1e910f734318" },
+		{ "a", 64,
+		  "ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb" },
+	};
+
+	for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
+		uint8_t digest[SHA256_DIGEST_SIZE];
+		char hex[SHA256_DIGEST_SIZE * 2 + 1];
+		struct sha256_ctx ctx;
+		size_t len = strlen(tests[i].msg);
+
+		sha256_init(&ctx);
+		for (size_t r = 0; r < tests[i].repeat; r++)
+			sha256_update(&ctx, tests[i].msg, len);
+		sha256_final(&ctx, digest);
+		sha256_hex(digest, hex);
+		if (strcmp(hex, tests[i].expected) != 0) {
+			PERROR("FAIL: sha256 of %zu x \"%s\" is %s, expected %s\n",
+			       tests[i].repeat, tests[i].msg, hex,
+			       tests[i].expected);
+			rc = 1;
+		}
+	}
+	return rc;
+}
+
+/* the hash does not depend on how the data is split between updates */
+static int test_chunking(void)
+{
+	int rc = 0;
+	uint8_t data[300];
+
+	for (size_t i = 0; i < sizeof(data); i++)
+		data[i] = (uint8_t) (i * 7 + 3);
+
+	for (size_t len = 0; len <= sizeof(data); len++) {
+		uint8_t whole[SHA256_DIGEST_SIZE];
+
+		sha256_chunked(data, len, sizeof(data), whole);
+		for (size_t chunk = 1; chunk <= 130; chunk++) {
+			uint8_t digest[SHA256_DIGEST_SIZE];
+
+			sha256_chunked(data, len, chunk, digest);
+			if (memcmp(whole, digest, sizeof(digest)) != 0) {
+				PERROR("FAIL: sha256 of %zu bytes differs when updated %zu bytes at a time\n",
+				       len, chunk);
+				rc = 1;
+			}
+		}
+	}
+	return rc;
+}
+
+int main(void)
+{
+	int rc = 0;
+
+	if (test_known_answers())
+		rc = 1;
+	if (test_chunking())
+		rc = 1;
+	return rc;
+}
+
+#endif /* UNIT_TEST */

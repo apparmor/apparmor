@@ -35,6 +35,7 @@ parser/errnos.h
 parser/tst_lib
 parser/tst_misc
 parser/tst_regex
+parser/tst_sha256
 parser/tst_symtab
 parser/tst_variable
 parser/tst/simple_tests/generated_*/*
