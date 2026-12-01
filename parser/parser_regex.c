@@ -44,6 +44,7 @@
 #include "policydb.h"
 #include "rule.h"
 #include "sha256.h"
+#include "file_rule.h"
 #ifdef USE_DFA_CACHE
 #include "block.h"
 #include "cond_expr.h"
@@ -637,26 +638,7 @@ build:
 	return true;
 }
 
-static int warn_change_profile = 1;
-
-static bool is_change_profile_perms(perm32_t perms)
-{
-	/**
-	 * A change_profile entry will have the AA_CHANGE_PROFILE bit set.
-	 * It could also have the (AA_EXEC_BITS | ALL_AA_EXEC_UNSAFE) bits
-	 * set by the frontend parser. That means that it is incorrect to
-	 * identify change_profile modes using a test like this:
-	 *
-	 *   (perms & ~AA_CHANGE_PROFILE)
-	 *
-	 * The above test would incorrectly return true on a
-	 * change_profile mode that has the
-	 * (AA_EXEC_BITS | ALL_AA_EXEC_UNSAFE) bits set.
-	 */
-	return perms & AA_CHANGE_PROFILE;
-}
-
-bool process_dfa_entry(aare_rules *dfarules, struct cod_entry *entry)
+bool process_dfa_entry(aare_rules *dfarules, file_rule *entry)
 {
 	std::string tbuf;
 	pattern_t ptype;
@@ -666,132 +648,28 @@ bool process_dfa_entry(aare_rules *dfarules, struct cod_entry *entry)
 		return false;
 
 
-	if (!is_change_profile_perms(entry->perms))
-		filter_slashes(entry->name);
+	filter_slashes(entry->name);
 	ptype = convert_aaregex_to_pcre(entry->name, 0, glob_default, tbuf, &pos);
 	if (ptype == pattern_t::Invalid)
 		return false;
 
 	entry->pattern_type = ptype;
 
-	/* the link bit on the first pair entry should not get masked
-	 * out by a deny rule, as both pieces of the link pair must
-	 * match.  audit info for the link is carried on the second
-	 * entry of the pair
-	 *
-	 * So if a deny rule only record it if there are permissions other
-	 * than link in the entry.
-	 * TODO: split link and change_profile entries earlier
+	/* link and change_profile permissions have been split out into
+	 * their own rules, see link_rule and change_profile_rule
 	 */
 	if (entry->rule_mode == rule_mode_t::DENY) {
-		if ((entry->perms & ~AA_LINK_BITS) &&
-		    !is_change_profile_perms(entry->perms) &&
+		if (entry->perms &&
 		    !dfarules->add_rule(tbuf.c_str(), entry->priority,
-					entry->rule_mode,
-					entry->perms & ~(AA_LINK_BITS | AA_CHANGE_PROFILE),
-					entry->audit == audit_t::FORCE ? entry->perms & ~(AA_LINK_BITS | AA_CHANGE_PROFILE) : 0,
+					entry->rule_mode, entry->perms,
+					entry->audit == audit_t::FORCE ? entry->perms : 0,
 					parseopts))
 			return false;
-	} else if (!is_change_profile_perms(entry->perms)) {
+	} else {
 		if (!dfarules->add_rule(tbuf.c_str(), entry->priority,
 				entry->rule_mode, entry->perms,
 				entry->audit == audit_t::FORCE ? entry->perms : 0,
 				parseopts))
-			return false;
-	}
-
-	if (entry->perms & (AA_LINK_BITS)) {
-		/* add the pair rule */
-		std::string lbuf;
-		int perms = AA_LINK_BITS & entry->perms;
-		const char *vec[2];
-		int pos;
-		vec[0] = tbuf.c_str();
-		if (entry->link_name) {
-			filter_slashes(entry->link_name);
-			ptype = convert_aaregex_to_pcre(entry->link_name, 0, glob_default, lbuf, &pos);
-			if (ptype == pattern_t::Invalid)
-				return false;
-			if (entry->subset)
-				perms |= LINK_TO_LINK_SUBSET(perms);
-			vec[1] = lbuf.c_str();
-		} else {
-			perms |= LINK_TO_LINK_SUBSET(perms);
-			vec[1] = "/[^/].*";
-		}
-		if (!dfarules->add_rule_vec(entry->priority,
-				entry->rule_mode, perms,
-				entry->audit == audit_t::FORCE ? perms & AA_LINK_BITS : 0,
-				2, vec, parseopts, false))
-			return false;
-	}
-	if (is_change_profile_perms(entry->perms)) {
-		const char *vec[3];
-		std::string lbuf, xbuf;
-		autofree char *ns = NULL;
-		autofree char *name = NULL;
-		int index = 1;
-		uint32_t onexec_perms = AA_ONEXEC;
-
-		if ((parseopts.warn & WARN_RULE_DOWNGRADED) && entry->audit == audit_t::FORCE && warn_change_profile) {
-			/* don't have profile name here, so until this code
-			 * gets refactored just throw out a generic warning
-			 */
-			fprintf(stderr, "Warning kernel does not support audit modifier for change_profile rule.\n");
-			warn_change_profile = 0;
-		}
-
-		if (entry->onexec) {
-			ptype = convert_aaregex_to_pcre(entry->onexec, 0, glob_default, xbuf, &pos);
-			if (ptype == pattern_t::Invalid)
-				return false;
-			vec[0] = xbuf.c_str();
-		} else
-			/* allow change_profile for all execs */
-			vec[0] = "/[^/\\x00][^\\x00]*";
-
-		if (!features_supports_stacking) {
-			bool stack;
-
-			if (!parse_label(&stack, &ns, &name,
-					 tbuf.c_str(), false)) {
-				return false;
-			}
-
-			if (stack) {
-				fprintf(stderr,
-					_("The current kernel does not support stacking of named transitions: %s\n"),
-					tbuf.c_str());
-				return false;
-			}
-
-			if (ns)
-				vec[index++] = ns;
-			vec[index++] = name;
-		} else {
-			vec[index++] = tbuf.c_str();
-		}
-
-		/* regular change_profile rule */
-		if (!dfarules->add_rule_vec(entry->priority, entry->rule_mode,
-					    AA_CHANGE_PROFILE | onexec_perms,
-					    0, index - 1, &vec[1], parseopts, false))
-			return false;
-
-		/* onexec rules - both rules are needed for onexec */
-		if (!dfarules->add_rule_vec(entry->priority, entry->rule_mode,
-					    onexec_perms,
-					    0, 1, vec, parseopts, false))
-			return false;
-
-		/**
-		 * pick up any exec bits, from the frontend parser, related to
-		 * unsafe exec transitions
-		 */
-		onexec_perms |= (entry->perms & (AA_EXEC_BITS | ALL_AA_EXEC_UNSAFE));
-		if (!dfarules->add_rule_vec(entry->priority, entry->rule_mode,
-					    onexec_perms, 0, index, vec,
-					    parseopts, false))
 			return false;
 	}
 	return true;
@@ -827,8 +705,9 @@ int process_profile_regex(Profile *prof)
  * The cache uses a directory on disk (set via --dfa-cache-loc argument) to
  * persist across fork() children and across parser invocations.
  *
- * Cache key: FNV-1a hash of all expanded cod_entry fields (filename addressing).
- * Cache validation: SHA-256 of the serialized rule input stored in the header.
+ * Cache key: the expanded file rules serialized by file_rule::dfa_cache_key()
+ * Cache filename: FNV-1a hash of the cache key (fast addressing).
+ * Cache validation: SHA-256 of the cache key stored in the header.
  * Cache file format: header + raw DFA blob + perms table.
  */
 
@@ -846,7 +725,7 @@ struct dfa_perms_header {
 /* FNV-1a add hash helper */
 #define FNV1A_ADD_TO_HASH(hash, val) do { (hash) ^= (uint64_t)(val); (hash) *= 0x100000001b3ULL; } while (0)
 
-/* Collect the blocks whose file rules (cod_entry) are compiled into the
+/* Collect the blocks whose file rules are compiled into the
  * profile's file DFA. Must walk the same blocks, in the same order, as
  * block::gen_policy_re(): the block itself, its subblocks, then the
  * selected branch of each conditional. Hats are separate profiles. */
@@ -861,99 +740,52 @@ static void collect_file_rule_blocks(block *b, std::vector<block *> &blocks)
 	}
 }
 
-/* Compute FNV-1a 64-bit hash of a profile's expanded file rules (cod_entry).
- * Used as the cache filename (fast addressing). */
-static uint64_t hash_profile_file_rules(Profile *profile)
+/* Build the dfa cache key of a profile: the serialized expanded file
+ * rules, followed by the global state that affects DFA compilation so
+ * that caches built under different kernel ABI versions, parser ABI
+ * versions, parser control options, or permstable32 versions are not
+ * accidentally reused.
+ */
+static void profile_dfa_cache_key(Profile *profile, std::string &key)
 {
-	uint64_t hash = 0xcbf29ce484222325ULL;
-	struct cod_entry *entry;
 	std::vector<block *> blocks;
 
 	collect_file_rule_blocks(profile->main_block, blocks);
 	for (block *b : blocks) {
-		list_for_each(b->rules.entries, entry) {
-			if (entry->name) {
-				for (const char *p = entry->name; *p; p++)
-					FNV1A_ADD_TO_HASH(hash, (unsigned char)*p);
-			}
-			FNV1A_ADD_TO_HASH(hash, entry->perms);
-			FNV1A_ADD_TO_HASH(hash, entry->audit.audit);
-			FNV1A_ADD_TO_HASH(hash, entry->rule_mode);
-			FNV1A_ADD_TO_HASH(hash, entry->priority);
-			if (entry->link_name) {
-				for (const char *p = entry->link_name; *p; p++)
-					FNV1A_ADD_TO_HASH(hash, (unsigned char)*p);
-				FNV1A_ADD_TO_HASH(hash, entry->subset);
-			}
-			if (entry->nt_name) {
-				for (const char *p = entry->nt_name; *p; p++)
-					FNV1A_ADD_TO_HASH(hash, (unsigned char)*p);
-			}
+		for (rule_t *rule : b->rules.rule_ents) {
+			if (rule->skip() || !rule->is_type(RULE_TYPE_FILE))
+				continue;
+			rule_cast<file_rule *>(rule)->dfa_cache_key(key);
 		}
 	}
 
-	/* Add global state info that affects DFA compilation so that caches
-	 * built under different kernel ABI versions, parser ABI versions,
-	 * parser control options, or permstable32 versions are not accidentallyreused. */
-	FNV1A_ADD_TO_HASH(hash, kernel_abi_version);
-	FNV1A_ADD_TO_HASH(hash, parser_abi_version);
-	FNV1A_ADD_TO_HASH(hash, parseopts.control);
-	FNV1A_ADD_TO_HASH(hash, kernel_supports_permstable32);
+	dfa_key_add(key, kernel_abi_version);
+	dfa_key_add(key, parser_abi_version);
+	dfa_key_add(key, parseopts.control);
+	dfa_key_add(key, kernel_supports_permstable32);
+}
+
+/* FNV-1a 64-bit hash of the cache key, used as the cache filename
+ * (fast addressing). */
+static uint64_t hash_dfa_cache_key(const std::string &key)
+{
+	uint64_t hash = 0xcbf29ce484222325ULL;
+
+	for (unsigned char c : key)
+		FNV1A_ADD_TO_HASH(hash, c);
 
 	return hash;
 }
 
-/* Compute SHA-256 content hash of a profile's file rules for cache validation.
+/* SHA-256 content hash of the cache key for cache validation.
  * This provides cryptographic-strength collision resistance (2^128 for
  * collision, 2^256 for preimage) independent of the FNV-1a filename hash. */
-static void compute_content_hash(Profile *profile, uint8_t digest[32])
+static void compute_content_hash(const std::string &key, uint8_t digest[32])
 {
 	struct sha256_ctx ctx;
-	struct cod_entry *entry;
-	uint8_t sep = 0xff; /* field separator */
-	uint8_t null_marker = 0x00; /* marks a NULL field */
-	std::vector<block *> blocks;
 
 	sha256_init(&ctx);
-
-	collect_file_rule_blocks(profile->main_block, blocks);
-	for (block *b : blocks) {
-		list_for_each(b->rules.entries, entry) {
-			if (entry->name)
-				sha256_update(&ctx, entry->name, strlen(entry->name) + 1);
-			else
-				sha256_update(&ctx, &null_marker, 1);
-			sha256_update(&ctx, &sep, 1);
-
-			sha256_update(&ctx, &entry->perms, sizeof(entry->perms));
-			sha256_update(&ctx, &entry->audit.audit, sizeof(entry->audit.audit));
-			sha256_update(&ctx, &entry->rule_mode, sizeof(entry->rule_mode));
-			sha256_update(&ctx, &entry->priority, sizeof(entry->priority));
-			sha256_update(&ctx, &sep, 1);
-
-			if (entry->link_name) {
-				sha256_update(&ctx, entry->link_name, strlen(entry->link_name) + 1);
-				sha256_update(&ctx, &entry->subset, sizeof(entry->subset));
-			} else {
-				sha256_update(&ctx, &null_marker, 1);
-			}
-			sha256_update(&ctx, &sep, 1);
-
-			if (entry->nt_name)
-				sha256_update(&ctx, entry->nt_name, strlen(entry->nt_name) + 1);
-			else
-				sha256_update(&ctx, &null_marker, 1);
-			sha256_update(&ctx, &sep, 1);
-		}
-	}
-
-	/* Include global state that affects DFA compilation */
-	sha256_update(&ctx, &kernel_abi_version, sizeof(kernel_abi_version));
-	sha256_update(&ctx, &parser_abi_version, sizeof(parser_abi_version));
-	sha256_update(&ctx, &parseopts.control, sizeof(parseopts.control));
-	sha256_update(&ctx, &kernel_supports_permstable32,
-		      sizeof(kernel_supports_permstable32));
-
+	sha256_update(&ctx, key.data(), key.size());
 	sha256_final(&ctx, digest);
 }
 
@@ -1118,8 +950,11 @@ int process_profile_rules(Profile *prof)
 	uint8_t content_hash[32] = {0};
 
 	if (dfa_cacheloc) {
-		cache_key = hash_profile_file_rules(prof);
-		compute_content_hash(prof, content_hash);
+		std::string key;
+
+		profile_dfa_cache_key(prof, key);
+		cache_key = hash_dfa_cache_key(key);
+		compute_content_hash(key, content_hash);
 		file_dfa_cached = dfa_cache_lookup_disk(prof, cache_key, content_hash);
 		if (dfa_show_cache)
 			PERROR("DFA cache %s: %s\n",

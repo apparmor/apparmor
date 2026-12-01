@@ -51,7 +51,7 @@ public:
 		return true;
 	};
 
-	void add_entry(struct cod_entry *entry);
+	void add_entry(file_rule *entry);
 	void add_rule(rule_t *entry);
 	void add_capabilities(struct prefixes prefix, uint64_t cap);
 	void add_compat_net(const network_rule *entry);
@@ -73,6 +73,7 @@ public:
 	rule_result_t gen_policy_re(Profile &prof) override;
 	void post_parse_profile(Profile &prof) override;
 	void add_implied_rules(Profile &prof) override;
+	void expand_block_sub_rules(void);
 	rule_t* clone() const { return NULL; }
 
 	template <typename F>

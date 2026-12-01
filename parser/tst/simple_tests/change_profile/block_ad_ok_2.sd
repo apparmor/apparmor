@@ -1,0 +1,9 @@
+#
+#=DESCRIPTION change_profile in a audit deny prefix block
+#=EXRESULT PASS
+#
+/usr/bin/foo {
+   audit deny {
+      change_profile /bin/bar -> /bin/foo,
+   }
+}

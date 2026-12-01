@@ -41,6 +41,7 @@
 #include "dbus.h"
 #include "af_unix.h"
 #include "parser_include.h"
+#include "file_rule.h"
 #include <unistd.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
@@ -65,7 +66,6 @@ using namespace std;
 
 int parser_token = 0;
 
-struct cod_entry *do_file_rule(char *id, perm32_t perms, char *link_id, char *nt);
 mnt_rule *do_mnt_rule(struct cond_entry *src_conds, char *src,
 		      struct cond_entry *dst_conds, char *dst,
 		      perm32_t perms);
@@ -205,6 +205,9 @@ static void abi_features(char *filename, bool search);
 	#include "io_uring.h"
 	#include "network.h"
 	#include "all_rule.h"
+	#include "file_rule.h"
+	#include "link_rule.h"
+	#include "change_profile_rule.h"
 	#include "cond_expr.h"
 	#include "symtab.h"
 	#include "block.h"
@@ -217,7 +220,7 @@ static void abi_features(char *filename, bool search);
 	network_rule *network_entry;
 	Profile *prof;
 	struct cod_net_entry *net_entry;
-	struct cod_entry *user_entry;
+	file_rule *user_entry;
 	block *rule_block;
 
 	mnt_rule *mnt_entry;
@@ -728,7 +731,7 @@ rules:  rules opt_prefix rule
 		PDEBUG("rules rule: (%s)\n", $3->name);
 		if (!$3)
 			yyerror(_("Assert: `rule' returned NULL."));
-		if (!entry_add_prefix($3, $2, error)) {
+		if (!$3->add_prefix($2, error)) {
 			yyerror(_("%s"), error);
 		}
 		$1->add_entry($3);
@@ -813,7 +816,7 @@ rules:	rules opt_prefix change_profile
 
 		if ($2.owner != owner_t::UNSPECIFIED)
 			yyerror(_("owner conditional not allowed on change_profile rules"));
-		if (!generic_add_prefix($3, $2, error))
+		if (!$3->add_prefix($2, error))
 			yyerror("%s", error);
 
 		$1->add_entry($3);
@@ -1076,11 +1079,11 @@ frule:	id_or_var file_perms opt_named_transition TOK_END_OF_RULE
 		if ($3 && ($2 & AA_LINK_BITS) && ($2 & AA_EXEC_BITS)) {
 			// TODO: option to fail on abi check for next release
 			pwarn(WARN_DEPRECATED, _("ambiguous rule specifies both link target and exec transition target. Using as exec transition"));
-			$$ = do_file_rule($1, $2, NULL, $3);
+			$$ = do_file_rule($1, $2, NULL, $3, false);
 		} else if ($3 && ($2 & AA_LINK_BITS)) {
-			$$ = do_file_rule($1, $2, $3, NULL);
+			$$ = do_file_rule($1, $2, $3, NULL, false);
 		} else {
-			$$ = do_file_rule($1, $2, NULL, $3);
+			$$ = do_file_rule($1, $2, NULL, $3, false);
 		}
 	};
 
@@ -1094,11 +1097,9 @@ frule:	file_perms opt_subset_flag id_or_var opt_named_transition TOK_END_OF_RULE
 			yyerror(_("link perms are not allowed on a named profile transition.\n"));
 
 		if (($1 & AA_LINK_BITS)) {
-			$$ = do_file_rule($3, $1, $4, NULL);
-			$$->subset = $2;
-
+			$$ = do_file_rule($3, $1, $4, NULL, $2);
 		} else {
-			$$ = do_file_rule($3, $1, NULL, $4);
+			$$ = do_file_rule($3, $1, NULL, $4, false);
 		}
  	};
 
@@ -1111,7 +1112,7 @@ file_rule: TOK_FILE TOK_END_OF_RULE
 		perms |= perms << AA_OTHER_SHIFT;
 		if (!path)
 			yyerror(_("Memory allocation error."));
-		$$ = do_file_rule(path, perms, NULL, NULL);
+		$$ = do_file_rule(path, perms, NULL, NULL, false);
 	}
 	| opt_file file_rule_tail { $$ = $2; }
 
@@ -1142,13 +1143,9 @@ file_rule_tail: opt_exec_mode id_or_var file_perms id_or_var
 
 link_rule: TOK_LINK opt_subset_flag id_or_var TOK_ARROW id_or_var TOK_END_OF_RULE
 	{
-		struct cod_entry *entry;
+		file_rule *entry;
 		PDEBUG("Matched: link tok_id (%s) -> (%s)\n", $3, $5);
-		entry = new_entry($3, AA_LINK_BITS, $5);
-		if (!entry) {
-			yyerror(_("Memory allocation error."));
-		}
-		entry->subset = $2;
+		entry = new link_rule($3, AA_LINK_BITS, $5, $2);
 		PDEBUG("rule.entry: link (%s)\n", entry->name);
 		$$ = entry;
 	};
@@ -1649,7 +1646,7 @@ file_perms: TOK_MODE
 
 change_profile: TOK_CHANGE_PROFILE opt_exec_mode opt_id opt_named_transition TOK_END_OF_RULE
 	{
-		struct cod_entry *entry;
+		file_rule *entry;
 		perm32_t perms = AA_CHANGE_PROFILE;
 		int exec_mode = $2;
 		char *exec = $3;
@@ -1685,9 +1682,7 @@ change_profile: TOK_CHANGE_PROFILE opt_exec_mode opt_id opt_named_transition TOK
 				yyerror(_("Memory allocation error."));
 		}
 
-		entry = new_entry(target, perms, exec);
-		if (!entry)
-			yyerror(_("Memory allocation error."));
+		entry = new change_profile_rule(target, perms, exec);
 
 		PDEBUG("change_profile.entry: (%s)\n", entry->name);
 		$$ = entry;
@@ -1751,18 +1746,6 @@ void yyerror(const char *msg, ...)
 	va_end(arg);
 
 	exit(1);
-}
-
-struct cod_entry *do_file_rule(char *id, perm32_t perms, char *link_id, char *nt)
-{
-		struct cod_entry *entry;
-		PDEBUG("Matched: tok_id (%s) tok_perms (0x%x)\n", id, perms);
-		entry = new_entry(id, perms, link_id);
-		if (!entry)
-			yyerror(_("Memory allocation error."));
-		entry->nt_name = nt;
-		PDEBUG("rule.entry: (%s)\n", entry->name);
-		return entry;
 }
 
 static const char *mnt_cond_msg[] = {"",

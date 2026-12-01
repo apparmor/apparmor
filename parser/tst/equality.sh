@@ -906,6 +906,11 @@ verify_binary_inequality "'$p1'x'$p2' change_profile /** == change_profile /** -
 			 "/t { $p1 change_profile /**, }" \
 			 "/t { $p2 change_profile unsafe /**, }"
 
+# a change_profile rule must not be merged with a file rule of the same name
+verify_binary_inequality "'$p1'x'$p2' change_profile does not merge with file rule" \
+			 "/t { $p1 change_profile -> /usr/bin/foo, }" \
+			 "/t { $p2 /usr/bin/foo r, change_profile -> /usr/bin/foo, }"
+
 verify_binary_equality "'$p1'x'$p2' profile name is hname in rule" \
 	":ns:/hname { $p1 signal peer=/hname, }" \
 	":ns:/hname { $p2 signal peer=@{profile_name}, }"
@@ -1034,6 +1039,52 @@ verify_binary_equality "'$p1'x'$p2' link rules slash filtering" \
                        "@{FOO}=/dev/
                         @{BAR}=/mnt/
                            /t { $p2 link @{FOO}/foo -> @{BAR}/bar, }"
+
+# a file rule with link permissions is a file rule plus a link rule
+verify_binary_equality "'$p1'x'$p2' file rule with link perms" \
+                       "/t { $p1 /f rwl -> /t, }" \
+                       "/t { $p2 /f rw, $p2 link /f -> /t, }" \
+                       "/t { $p2 link /f -> /t, $p2 /f rw, }"
+
+verify_binary_equality "'$p1'x'$p2' perms first file rule with link perms" \
+                       "/t { $p1 rwl /f -> /t, }" \
+                       "/t { $p2 /f rw, $p2 link /f -> /t, }"
+
+verify_binary_equality "'$p1'x'$p2' deny file rule with link perms" \
+                       "/t { $p1 deny /f rwl -> /t, }" \
+                       "/t { $p2 deny /f rw, $p2 deny link /f -> /t, }"
+
+verify_binary_equality "'$p1'x'$p2' audit owner file rule with link perms" \
+                       "/t { $p1 audit owner /f rwl -> /t, }" \
+                       "/t { $p2 audit owner /f rw, $p2 audit owner link /f -> /t, }"
+
+# a file rule with exec permissions is a file rule plus an exec rule
+verify_binary_equality "'$p1'x'$p2' file rule with exec perms" \
+                       "/t { $p1 /f rix, }" \
+                       "/t { $p2 /f r, $p2 /f ix, }" \
+                       "/t { $p2 /f ix, $p2 /f r, }"
+
+verify_binary_equality "'$p1'x'$p2' file rule with exec perms and transition" \
+                       "/t { $p1 /f rPx -> /bar, }" \
+                       "/t { $p2 /f r, $p2 /f Px -> /bar, }" \
+                       "/t { $p2 rPx /f -> /bar, }"
+
+verify_binary_equality "'$p1'x'$p2' unsafe file rule with exec perms" \
+                       "/t { $p1 unsafe /f rPx -> /bar, }" \
+                       "/t { $p2 /f r, $p2 /f px -> /bar, }"
+
+verify_binary_equality "'$p1'x'$p2' deny file rule with exec perms" \
+                       "/t { $p1 deny /f rx, }" \
+                       "/t { $p2 deny /f r, $p2 deny /f x, }"
+
+verify_binary_equality "'$p1'x'$p2' audit owner file rule with exec perms" \
+                       "/t { $p1 audit owner /f rix, }" \
+                       "/t { $p2 audit owner /f r, $p2 audit owner /f ix, }"
+
+verify_binary_equality "'$p1'x'$p2' file rule with link and exec perms" \
+                       "/t { $p1 /f rlix, }" \
+                       "/t { $p2 /f rl, $p2 /f ix, }" \
+                       "/t { $p2 /f r, $p2 /f l, $p2 /f ix, }"
 
 # Verify equality with mount detached source
 

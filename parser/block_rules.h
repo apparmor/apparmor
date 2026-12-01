@@ -120,6 +120,8 @@ struct capabilities {
 
 };
 
+class file_rule;
+
 class block_rules {
 public:
 	char *exec_table[AA_EXEC_COUNT];
@@ -127,12 +129,10 @@ public:
 	struct capabilities caps;
 	network_rule net;
 	bool uses_prompt_rules;
-	struct cod_entry *entries;
 	RuleList rule_ents;
 
 	block_rules(void): rlimits({0, {}}),
-			   uses_prompt_rules(false),
-			   entries(NULL)
+			   uses_prompt_rules(false)
 	{
 		std::fill(exec_table, exec_table + AA_EXEC_COUNT, nullptr);
 	}
@@ -144,7 +144,6 @@ public:
 		for (rule_t *rule : rule_ents) {
 			delete rule;
 		}
-		free_cod_entries(entries);
 		for (int i = (AA_EXEC_LOCAL >> 10) + 1; i < AA_EXEC_COUNT; i++)
 			if (exec_table[i]) {
 				free(exec_table[i]);
@@ -155,23 +154,9 @@ public:
 	~block_rules(void)
 	{}
 
-	ostream &dump(ostream &os)
-	{
-		// TODO add compat net dump
-		// TODO add rlimit dump
-		caps.dump();
+	ostream &dump(ostream &os);
 
-		if (entries)
-			debug_cod_entries(entries);
-
-		for (rule_t *rule : rule_ents) {
-			rule->dump(os);
-		}
-
-		return os;
-	}
-
-	void add_entry(struct cod_entry *entry);
+	void add_entry(file_rule *entry);
 	void add_rule(rule_t *entry);
 	void add_rlimit(const char *id, const char *in_value, const char *unit);
 	void add_capabilities(struct prefixes prefix, uint64_t cap);
@@ -183,14 +168,14 @@ public:
 	process_result_t post_process(Profile *prof);
 	int post_parse_profile(Profile *prof);
 	void add_implied_rules(Profile *prof);
+	void expand_sub_rules(void);
 	bool add_proc_access(const char *rule);
 	bool add_prefix(const prefixes &p, const char *&error);
+	int add_entry_to_x_table(char *name);
 private:
 	int merge_rule_t(void);
-	int merge_file(const char *profname);
+	int sort_file_rules(const char *profname);
 	int post_parse_profile_file(Profile *prof);
-	int add_entry_to_x_table(char *name);
-	int add_named_transition(Profile *prof, struct cod_entry *entry);
 };
 
 #endif /* __AA_BLOCK_RULES_H */

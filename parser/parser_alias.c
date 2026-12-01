@@ -24,6 +24,9 @@
 #include "immunix.h"
 #include "parser.h"
 #include "profile.h"
+#include "file_rule.h"
+
+#include <iterator>
 
 typedef int (*comparison_fn_t)(const void *, const void *);
 
@@ -107,11 +110,11 @@ static char *do_alias(struct alias_rule *alias, const char *target)
 }
 
 static Profile *target_prof;
-static struct cod_entry *target_list;
+static RuleList *target_list;
 static void process_entries(const void *nodep, VISIT value, int level aa_unused)
 {
 	struct alias_rule **t = (struct alias_rule **) nodep;
-	struct cod_entry *entry, *dup = NULL;
+	file_rule *dup = NULL;
 	int len;
 
 	if (value == preorder || value == endorder)
@@ -119,37 +122,44 @@ static void process_entries(const void *nodep, VISIT value, int level aa_unused)
 
 	len = strlen((*t)->from);
 
-	list_for_each(target_list, entry) {
+	for (RuleList::iterator i = target_list->begin();
+	     i != target_list->end(); i++) {
+		if (!(*i)->is_type(RULE_TYPE_FILE))
+			continue;
+		file_rule *entry = rule_cast<file_rule *>(*i);
+
 		if ((entry->perms & AA_SHARED_PERMS) || entry->alias_ignore)
 			continue;
 		if (entry->name && strncmp((*t)->from, entry->name, len) == 0) {
 			char *n = do_alias(*t, entry->name);
 			if (!n)
 				return;
-			dup = copy_cod_entry(entry);
+			dup = rule_cast<file_rule *>(entry->clone());
 			free(dup->name);
 			dup->name = n;
 		}
-		if (entry->link_name &&
-		    strncmp((*t)->from, entry->link_name, len) == 0) {
-			char *n = do_alias(*t, entry->link_name);
+		char **target = entry->target_ptr();
+		if (target && *target &&
+		    strncmp((*t)->from, *target, len) == 0) {
+			char *n = do_alias(*t, *target);
 			if (!n) {
-				free_cod_entries(dup);
+				delete dup;
 				return;
 			}
 			if (!dup)
-				dup = copy_cod_entry(entry);
-			free(dup->link_name);
-			dup->link_name = n;
+				dup = rule_cast<file_rule *>(entry->clone());
+			target = dup->target_ptr();
+			free(*target);
+			*target = n;
 		}
 		if (dup) {
 			dup->alias_ignore = true;
-			/* The original entry->next is in dup->next, so we don't lose
-			 * any of the original elements of the linked list. Also, by
-			 * setting dup->alias_ignore, we trigger the check at the start
-			 * of the loop, skipping the new entry we just inserted.
+			/* insert the new entry after the original. Setting
+			 * dup->alias_ignore triggers the check at the start
+			 * of the loop, skipping the new entry when the loop
+			 * reaches it.
 			 */
-			entry->next = dup;
+			target_list->insert(std::next(i), dup);
 
 			dup = NULL;
 		}
@@ -190,9 +200,9 @@ static void process_name(const void *nodep, VISIT value, int level aa_unused)
 	}
 }
 
-int replace_entries_aliases(Profile *prof, struct cod_entry *entries)
+int replace_entries_aliases(Profile *prof, RuleList &rules)
 {
-	target_list = entries;
+	target_list = &rules;
 	target_prof = prof;
 	twalk(alias_table, process_entries);
 	return 0;

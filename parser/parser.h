@@ -137,32 +137,6 @@ struct cond_entry_list {
 	struct cond_entry *list;
 };
 
-struct cod_entry {
-	int priority;
-	char *name;
-	int len;
-	int llen;
-	union {
-		char *link_name;
-		char *onexec;
-	};
-	char *nt_name;
-	Profile *prof;		 	/* Special profile defined
-					 * just for this executable */
-	perm32_t perms;			/* perms is 'or' of AA_* bits */
-	internal_audit_t audit;
-	rule_mode_t rule_mode;
-
-	bool alias_ignore;		/* ignore for alias processing */
-
-	bool subset;
-
-	pattern_t pattern_type;
-	struct cod_pattern pat;
-
-	struct cod_entry *next;
-};
-
 struct aa_rlimits {
 	unsigned int specified;			/* limits that are set */
 	rlim_t limits[RLIMIT_NLIMITS];
@@ -465,7 +439,6 @@ extern int clear_and_convert_entry(std::string& buffer, const char *entry);
 extern bool process_profile_name_xmatch(Profile *prof);
 extern int process_profile_regex(Profile *prof);
 extern int process_profile_policydb(Profile *prof);
-extern bool process_dfa_entry(aare_rules *dfarules, struct cod_entry *entry);
 extern int process_profile_rules(Profile *prof);
 
 extern void filter_slashes(char *path);
@@ -498,18 +471,10 @@ extern int parse_X_perms(const char *X, int valid, const char *str_perms, perm32
 extern bool label_contains_ns(const char *label);
 extern bool parse_label(bool *_stack, char **_ns, char **_name,
 		 const char *label, bool yyerr);
-extern struct cod_entry *new_entry(char *id, perm32_t perms, char *link_id);
-
 /* returns -1 if value != true or false, otherwise 0 == false, 1 == true */
 extern int str_to_boolean(const char* str);
 extern int null_strcmp(const char *s1, const char *s2);
 extern bool strcomp (const char *lhs, const char *rhs);
-extern struct cod_entry *copy_cod_entry(struct cod_entry *cod);
-extern void free_cod_entries(struct cod_entry *list);
-extern void debug_cod_entries(struct cod_entry *list);
-extern bool check_x_qualifier(struct cod_entry *entry, const char *&error);
-extern bool generic_add_prefix(struct cod_entry *entry, const prefixes &p, const char *&error);
-extern bool entry_add_prefix(struct cod_entry *entry, const prefixes &p, const char *&error);
 
 
 #define SECONDS_P_MS (1000LL * 1000LL)
@@ -517,7 +482,7 @@ extern long long convert_time_units(long long value, long long base, const char 
 
 /* parser_alias.c */
 extern int new_alias(const char *from, const char *to);
-extern int replace_entries_aliases(Profile *prof, struct cod_entry *entries);
+extern int replace_entries_aliases(Profile *prof, RuleList &rules);
 extern int replace_profile_aliases(Profile *prof);
 extern void free_aliases(void);
 
@@ -547,7 +512,6 @@ extern void free_policies(void);
 
 /* profile.cc */
 extern int add_entry_to_x_table(Profile *prof, char *name);
-extern void add_entry_to_policy(Profile *policy, struct cod_entry *entry);
 
 /* parser_main.c */
 extern void set_supported_features();

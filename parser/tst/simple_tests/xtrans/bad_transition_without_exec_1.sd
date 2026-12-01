@@ -1,0 +1,7 @@
+#
+#=DESCRIPTION a transition target requires exec permissions
+#=EXRESULT FAIL
+#
+/usr/bin/foo {
+  /bin/ls r -> /bin/bar,
+}
