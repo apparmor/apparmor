@@ -319,7 +319,10 @@ Alternatively you may build image-garden and spread from source, and install
 dependencies manually.
 
 ```sh
+# Debian/Ubuntu
 sudo apt install git golang whois ovmf genisoimage qemu-utils qemu-system
+# SLES/openSUSE
+sudo zypper install git go whois ovmf xorriso qemu-img qemu-x86
 go install github.com/snapcore/spread/cmd/spread@latest
 git clone https://gitlab.com/zygoon/image-garden
 make -C image-garden
