@@ -1570,6 +1570,38 @@ test_block_configurations()
 			       "/t { if not false { all, } }" \
 			       "/t { unix, dbus, io_uring, mqueue, ptrace, signal, userns, mount, remount, umount, pivot_root, network, /{**,} rwlkm, priority=-1 /{**,} ix, capability, }"
 
+	# the rules an all rule stands for get the prefix it was written
+	# with: deny all quiets the denials, audit deny all logs them. The
+	# features file without policydb covers the compat network table
+	for f in "$default_features_file" "features.nopolicydb" ; do
+		features_file=$f
+
+		verify_binary_equality "deny all expands correctly ($f)" \
+				       "/t { deny all, }" \
+				       "/t { deny { all, } }" \
+				       "/t { deny unix, deny dbus, deny io_uring, deny mqueue, deny ptrace, deny signal, deny userns, deny mount, deny remount, deny umount, deny pivot_root, deny network, deny /{**,} rwlkm, priority=-1 deny /{**,} x, deny capability, }"
+
+		verify_binary_equality "audit deny all expands correctly ($f)" \
+				       "/t { audit deny all, }" \
+				       "/t { audit deny { all, } }" \
+				       "/t { audit { deny all, } }" \
+				       "/t { deny { audit all, } }" \
+				       "/t { audit deny unix, audit deny dbus, audit deny io_uring, audit deny mqueue, audit deny ptrace, audit deny signal, audit deny userns, audit deny mount, audit deny remount, audit deny umount, audit deny pivot_root, audit deny network, audit deny /{**,} rwlkm, priority=-1 audit deny /{**,} x, audit deny capability, }"
+
+		verify_binary_inequality "audit deny all is not a quiet deny ($f)" \
+				       "/t { audit deny all, }" \
+				       "/t { deny unix, deny dbus, deny io_uring, deny mqueue, deny ptrace, deny signal, deny userns, deny mount, deny remount, deny umount, deny pivot_root, deny network, deny /{**,} rwlkm, priority=-1 deny /{**,} x, deny capability, }"
+
+		verify_binary_equality "deny all quiets capabilities ($f)" \
+				       "/t { deny all, }" \
+				       "/t { deny all, deny capability, }"
+
+		verify_binary_inequality "audit deny all does not quiet capabilities ($f)" \
+				       "/t { audit deny all, }" \
+				       "/t { audit deny all, deny capability, }"
+	done
+	features_file=$default_features_file
+
 	verify_binary_equality "deny all denies file access by owner and other" \
 			       "/t { deny all, }" \
 			       "/t { deny all, deny /{**,} rwlkm, }"

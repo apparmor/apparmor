@@ -2271,6 +2271,15 @@ Eg. Black list
   deny unix,
 
 
+The qualifiers of an all rule apply to every rule it stands for, as
+if they were written on each of them. A I<deny> all rule denies without
+logging the denials, and an I<audit deny> all rule logs them.
+
+Eg. Denying everything, with and without audit records
+
+  deny all,
+  audit deny all,
+
 Eg. Adding audit qualifier
 
   audit access all,
