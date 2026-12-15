@@ -32,9 +32,9 @@ profile wg-quick /usr/bin/wg-quick flags=(attach_disconnected) {
   file mrix /usr/bin/mv,
   file mrix /usr/bin/sync,
   file mrix /usr/bin/sort,
-  file mrix /usr/sbin/xtables-nft-multi,
+  file mrix /usr/{s,}bin/xtables-nft-multi,
   file mrix /usr/bin/resolvectl,
-  file mrix /usr/sbin/resolvconf,
+  file mrix /usr/{s,}bin/resolvconf,
   file PUx /usr/bin/systemd-creds,
 
   # dbus access
@@ -55,14 +55,14 @@ profile wg-quick /usr/bin/wg-quick flags=(attach_disconnected) {
       peer=(name=org.freedesktop.DBus, label=unconfined),
 
   # Sub-profile for nft tool restrictions
-  file mrCx /usr/sbin/nft,
-  profile nft /usr/sbin/nft {
+  file mrCx /usr/{s,}bin/nft -> nft,
+  profile nft {
     include <abstractions/base> 
 
     capability net_admin,
 
     # Allow executable mapping and read for the binary
-    file mr /usr/sbin/nft,
+    file mr /usr/{s,}bin/nft,
 
     # Network access rules
     network netlink raw,
@@ -72,15 +72,15 @@ profile wg-quick /usr/bin/wg-quick flags=(attach_disconnected) {
   }
 
   # Sub-profile for IP tool restrictions
-  file mrCx /usr/bin/ip,
-  profile ip /usr/bin/ip {
+  file mrCx /usr/{s,}bin/ip -> ip,
+  profile ip {
     include <abstractions/base>
 
     capability net_admin,
     capability sys_module,
 
     # Allow executable mapping and read for the binary
-    file mr /usr/bin/ip,
+    file mr /usr/{s,}bin/ip,
 
     # Network access rules
     network netlink raw,
@@ -91,12 +91,12 @@ profile wg-quick /usr/bin/wg-quick flags=(attach_disconnected) {
   }
   
   # Sub-profile for sysctl tool restrictions
-  file mrCx /usr/sbin/sysctl,
-  profile sysctl /usr/sbin/sysctl {
+  file mrCx /usr/{s,}bin/sysctl -> sysctl,
+  profile sysctl {
     include <abstractions/base> 
     
     # Allow executable mapping and read for the binary
-    file mr /usr/sbin/sysctl,
+    file mr /usr/{s,}bin/sysctl,
  
     file w @{PROC}/sys/net/ipv4/conf/all/src_valid_mark,
   }
