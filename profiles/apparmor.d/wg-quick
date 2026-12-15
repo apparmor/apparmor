@@ -98,7 +98,7 @@ profile wg-quick /usr/bin/wg-quick flags=(attach_disconnected) {
     # Allow executable mapping and read for the binary
     file mr /usr/{s,}bin/sysctl,
  
-    file w @{PROC}/sys/net/ipv4/conf/all/src_valid_mark,
+    file rw @{PROC}/sys/net/ipv4/conf/all/src_valid_mark,
   }
 
   # wireguard configuration and key files
