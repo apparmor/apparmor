@@ -14,6 +14,9 @@
   /etc/ssl/openssl-*.cnf r,
   /etc/ssl/{engdef*,engines*}.d/ r,
   /etc/ssl/{engdef*,engines*}.d/*.cnf r,
+  /etc/ssl/openssl.cnf.d/ r,
+  /etc/ssl/openssl.cnf.d/*.cnf r,
+  /etc/ssl/openssl.cnf.d/*.conf r,
   /usr/share/ssl/openssl.cnf r,
 
   # Include additions to the abstraction
