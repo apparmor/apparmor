@@ -4,7 +4,7 @@
 abi <abi/5.0>,
 include <tunables/global>
 
-profile firefox /{usr/lib/firefox{,-esr,-beta,-devedition,-nightly},opt/firefox}/firefox{,-esr,-bin} flags=(unconfined) {
+profile firefox /{usr/lib,opt}/firefox{,-esr,-beta,-devedition,-nightly}/firefox{,-esr,-bin} flags=(unconfined) {
   userns,
 
   @{exec_path} mr,
