@@ -35,7 +35,16 @@
 void all_rule::add_implied_rules(Profile &prof)
 {
 	prefix_rule_t *rule;
-	const prefixes *prefix = this;
+	/* add_prefix() has stored the rule's own prefix: a plain deny is
+	 * DENY with audit IMPLIED (quiet) and audit deny is DENY with audit
+	 * UNSPECIFIED. The rules generated below take a prefix as it is
+	 * written, so turn the stored form back into that
+	 */
+	prefixes written = *this;
+	if (rule_mode == rule_mode_t::DENY)
+		written.audit = audit.audit == audit_t::IMPLIED ?
+				audit_t::UNSPECIFIED : audit_t::FORCE;
+	const prefixes *prefix = &written;
 
 	rule = new unix_rule(0xffffffff, AA_VALID_NET_PERMS, audit, rule_mode);
 	(void) rule->add_prefix(*prefix);
