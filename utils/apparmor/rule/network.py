@@ -55,7 +55,7 @@ network_ipv6 = (
     r')(%%[0-9a-zA-Z]{1,})?'
 )
 
-network_port = r'(port\s*=\s*(?P<%s>\d+))[,\s]*'
+network_port = r'(port\s*=\s*(?P<%s>[\d]+(-[\d]+)?))[,\s]*'
 ip_cond = fr'\s*ip\s*=\s*(?P<%s>(({network_ipv4})|({network_ipv6})|none))[,\s]*'
 network_interface = r'(interface\s*=\s*(?P<%s>' + aare + r'))[,\s]*'
 network_label = r'(label\s*=\s*(?P<%s>' + aare + r'))[,\s]*'
@@ -115,9 +115,9 @@ class NetworkRule(BaseRule):
         self.local_expr = check_dict_keys(local_expr, {'ip', 'port', 'interface', 'label'}, self.ALL)
         self.peer_expr = check_dict_keys(peer_expr, {'ip', 'port', 'interface', 'label'}, self.ALL)
 
-        if self.local_expr != self.ALL and 'port' in self.local_expr and int(self.local_expr['port']) > 65535:
+        if self.local_expr != self.ALL and 'port' in self.local_expr and not is_valid_port_str(self.local_expr['port']):
             raise AppArmorException(f'Invalid port: {self.local_expr["port"]}')
-        if self.peer_expr != self.ALL and 'port' in self.peer_expr and int(self.peer_expr['port']) > 65535:
+        if self.peer_expr != self.ALL and 'port' in self.peer_expr and not is_valid_port_str(self.peer_expr['port']):
             raise AppArmorException(f'Invalid remote port: {self.peer_expr["port"]}')
 
         if self.local_expr != self.ALL and 'ip' in self.local_expr and not is_valid_ip(self.local_expr['ip']):
@@ -327,3 +327,25 @@ def is_valid_ip(ip):
         return True
     except ValueError:
         return False
+
+
+def is_valid_port_str(port_str):
+    ''' check if port_str is a valid port or port range '''
+
+    if type(port_str) is int:  # logparser provides int, not str
+        port_str = str(port_str)
+
+    if '-' in port_str:  # port range
+        ports = port_str.split('-')
+
+        if int(ports[0]) > int(ports[1]):
+            return False
+
+    else:  # single port
+        ports = [port_str]
+
+    for port in ports:
+        if int(port) > 65535:
+            return False
+
+    return True
