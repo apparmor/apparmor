@@ -41,5 +41,15 @@ profile gs /usr/bin/gs {
 
   file mr @{exec_path},
 
+  # -sOutputFile="|cmd" and %pipe% run cmd through popen(), i.e. /bin/sh -c
+  file Cx /usr/bin/{ba,da,}sh -> pipe,
+
   include if exists <local/gs>
+
+  profile pipe {
+    include <abstractions/base>
+
+    file mr /usr/bin/{ba,da,}sh,
+    file ix /usr/bin/cat,
+  }
 }
