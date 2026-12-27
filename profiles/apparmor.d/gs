@@ -39,6 +39,8 @@ profile gs /usr/bin/gs {
   # allow access to local printer devices
   file rw @{print_devices},
 
+  owner file rw /var/spool/cups/tmp/gs_*,
+
   file mr @{exec_path},
 
   # -sOutputFile="|cmd" and %pipe% run cmd through popen(), i.e. /bin/sh -c
@@ -48,6 +50,11 @@ profile gs /usr/bin/gs {
 
   profile pipe {
     include <abstractions/base>
+
+    file rw /dev/tty,
+    # bash looks up the user when SHELL is unset, as in CUPS filters
+    file r @{etc_ro}/nsswitch.conf,
+    file r /etc/passwd,
 
     file mr /usr/bin/{ba,da,}sh,
     file ix /usr/bin/cat,
