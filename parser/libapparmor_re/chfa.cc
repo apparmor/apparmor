@@ -141,6 +141,21 @@ CHFA::CHFA(DFA &dfa, map<transchar, transchar> &eq, optflags const &opts,
 	first_free = 1;
 	init_free_list(free_list, 0, 1);
 
+	/* An out of band transition is looked up at base - oob, so a state
+	 * with out of band transitions needs base >= oob_range. A lookup
+	 * that misses in a diff encoded state continues at the state it
+	 * is relative to, so that state needs the same base.
+	 */
+	if (dfa.oob_range) {
+		for (Partition::iterator i = dfa.states.begin();
+		     i != dfa.states.end(); i++) {
+			if ((*i)->flags & OOBTransFlag)
+				oob_base.insert(*i);
+			if ((*i)->flags & DiffEncodeFlag)
+				oob_base.insert((*i)->otherwise);
+		}
+	}
+
 	start = dfa.start;
 	insert_state(free_list, dfa.start, dfa);
 	num.insert(make_pair(dfa.start, num.size()));
@@ -240,6 +255,7 @@ void CHFA::insert_state(vector<pair<size_t, size_t> > &free_list,
 {
 	State *default_state = dfa.nonmatching;
 	ssize_t base = 0;
+	ssize_t min_base = oob_base.count(from) ? dfa.oob_range : 0;
 	int resize;
 	StateTrans &trans = from->trans;
 	ssize_t c;
@@ -248,14 +264,17 @@ void CHFA::insert_state(vector<pair<size_t, size_t> > &free_list,
 
 	if (from->otherwise)
 		default_state = from->otherwise;
-	if (trans.empty())
+	if (trans.empty()) {
+		/* no entries, so no base - oob can match this state */
+		base = min_base;
 		goto do_insert;
+	}
 
 	c = trans.cbegin()->first.c;
 repeat:
 	resize = 0;
 	/* get the first free entry that won't underflow */
-	while (x && ((x < c) || (x + c < 0))) {
+	while (x && ((x < c) || (x + c < 0) || (x - c < min_base))) {
 		prev = x;
 		x = free_list[x].second;
 	}
@@ -299,11 +318,12 @@ repeat:
 			first_free = next;
 	}
 
-	/* these flags will only be set on states that have transitions */
-	if (c < 0) {
-		base |= MATCH_FLAG_OOB_TRANSITION;
-	}
 do_insert:
+	/* not derived from trans, as otherwise can cover out of band
+	 * transitions
+	 */
+	if (from->flags & OOBTransFlag)
+		base |= MATCH_FLAG_OOB_TRANSITION;
 	/* While a state without transitions could have the diff encode
 	 * flag set, it would be pointless resulting in just an extra
 	 * state transition in the encoding chain, and so it should be
