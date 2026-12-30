@@ -457,12 +457,8 @@ syntax_failure = (
     'vars/vars_simple_assignment_12.sd',  # Redefining existing variable @{BAR} ('\' not handled)
     'bare_include_tests/ok_2.sd',  # two #include<...> in one line
 
-    # network port range
-    'network/network_ok_17.sd',
-    'network/network_ok_45.sd',
-    'network/network_ok_46.sd',
+    # network peer label using a variable
     'network/skb/ok_setlabel_peer_1.sd',
-    'network/port-torture.sd',
 
     # : in list condition and overriding assign
     'mount/regression1.sd',
